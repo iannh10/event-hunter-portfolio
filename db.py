@@ -164,7 +164,7 @@ def upsert_speakers(conn, event_id: str, speakers: list[dict], source_url: str):
 def speaker_key(event_id: str, name: str, session_topic: str) -> str:
     import hashlib
     raw = f"{event_id}|{name.strip().lower()}|{(session_topic or '').strip().lower()}"
-    return hashlib.sha256(raw.encode()).hexdigest()[:24]
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 def log_change(conn, event_id: str, change_type: str, detail: str):

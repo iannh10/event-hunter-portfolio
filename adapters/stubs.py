@@ -52,8 +52,9 @@ FORRESTER_EMEA_2026 = EventMeta(
     lineup_status="Unconfirmed",
     speaker_source_url="",
     event_url="https://www.forrester.com/events/marketing/",
-    notes="NOT US-based -- included for completeness only. Exclude from US-only views.",
+    notes="NOT US-based -- included for completeness only.",
     render=False,
+    region="EMEA",
 )
 
 MARKETINGPROFS_B2B_FORUM_2026 = EventMeta(

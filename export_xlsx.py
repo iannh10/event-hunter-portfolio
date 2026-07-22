@@ -6,7 +6,9 @@ run this anytime after run.py to get a fresh xlsx snapshot.
 
 Usage: python3 export_xlsx.py [output_path]
 """
+import re
 import sys
+from datetime import datetime
 from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -51,9 +53,6 @@ def autosize(ws, widths):
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
-
-import re
-from datetime import datetime
 
 def parse_date(date_str):
     try:
@@ -161,6 +160,9 @@ def export(output_path: str):
     ws3.merge_cells("A1:D1")
     ws3["A1"] = "Change Log (most recent first)"
     ws3["A1"].font = title_font
+    ws3.merge_cells("A2:D2")
+    ws3["A2"] = "Append-only audit trail. Most recent 500 entries. Types: speaker_added, speaker_removed, fetch_error, event_field_changed."
+    ws3["A2"].font = subtitle_font
 
     headers3 = ["Occurred at", "Event", "Change type", "Detail"]
     style_header_row(ws3, 3, len(headers3))

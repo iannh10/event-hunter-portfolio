@@ -3,6 +3,7 @@ Fetch layer. Handles both static pages (fast, via requests) and JS-rendered
 pages (via Playwright) behind one interface, with polite rate limiting and
 basic retry. Returns rendered HTML text either way.
 """
+import os
 import time
 import hashlib
 import logging
@@ -11,7 +12,8 @@ import requests
 
 logger = logging.getLogger("scraper.fetcher")
 
-USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+_DEFAULT_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+USER_AGENT = os.environ.get("SCRAPER_USER_AGENT", _DEFAULT_UA)
 DEFAULT_DELAY_SECONDS = 2.0  # politeness delay between requests to the SAME domain
 REQUEST_TIMEOUT = 20
 
