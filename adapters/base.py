@@ -22,6 +22,7 @@ class EventMeta:
     notes: str = ""
     render: bool = False     # True if the speaker page needs a JS-capable browser
     wait_selector: str | None = None  # CSS selector to wait for if render=True
+    region: str = "US"       # "US" / "EMEA" / "Global" — used to filter exports
 
 
 def empty_speaker(name: str) -> dict:

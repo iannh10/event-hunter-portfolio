@@ -46,12 +46,9 @@ DEFAULT_INTERVAL_SECONDS = 3600  # 1 hour
 
 def run_aggregators():
     """Scrapes aggregator sites to discover new events and add them as stubs."""
-    db.init_db()
     conn = db.get_conn()
 
     logger.info("=== Running Aggregators ===")
-    
-    # We don't have AGGREGATOR_REGISTRY if we import before it's defined, but we did add it.
     for agg_meta, scrape_fn in AGGREGATOR_REGISTRY:
         logger.info(f"Checking aggregator: {agg_meta.name}")
         
@@ -89,8 +86,6 @@ def run_aggregators():
                 "event_url": event_meta.event_url,
                 "notes": event_meta.notes,
             }
-            # Only add if it doesn't already exist to avoid overwriting existing real data
-            # Or use upsert_event which handles updates safely. We'll use upsert.
             db.upsert_event(conn, event_dict)
             added_count += 1
             
@@ -101,9 +96,10 @@ def run_aggregators():
     logger.info("=== Aggregators Complete ===")
 
 
-def run_once():
-    run_aggregators()
-    
+def run_once(with_aggregators: bool = False):
+    if with_aggregators:
+        run_aggregators()
+
     db.init_db()
     conn = db.get_conn()
 
@@ -166,12 +162,14 @@ def run_once():
 
         if speakers:
             db.upsert_speakers(conn, event_meta.event_id, speakers, event_meta.speaker_source_url)
+            db.set_cached_hash(conn, event_meta.speaker_source_url, new_hash)
             summary["changed"] += 1
         else:
-            logger.info(f"[{event_meta.event_id}] page changed but 0 speakers parsed "
-                        f"-- selectors likely need updating, see adapter docstring")
-
-        db.set_cached_hash(conn, event_meta.speaker_source_url, new_hash)
+            logger.warning(
+                f"[{event_meta.event_id}] page changed but 0 speakers parsed "
+                f"-- selectors likely need updating, see adapter docstring. "
+                f"Hash NOT updated so the next run will retry parsing."
+            )
         conn.commit()
 
     conn.close()
@@ -225,11 +223,17 @@ if __name__ == "__main__":
         "--interval", type=int, default=DEFAULT_INTERVAL_SECONDS,
         help=f"Seconds between cycles when --loop is active (default: {DEFAULT_INTERVAL_SECONDS})"
     )
+    parser.add_argument(
+        "--with-aggregators", action="store_true",
+        help="Also run aggregator discovery (do this weekly, not daily)"
+    )
     args = parser.parse_args()
+
+    db.init_db()
 
     if args.loop:
         run_loop(args.interval)
     else:
-        result = run_once()
+        result = run_once(with_aggregators=args.with_aggregators)
         export_xlsx()
     sys.exit(0)
