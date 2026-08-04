@@ -1,24 +1,22 @@
-# Byte-compiled / optimized / DLL files
+# Python caches and local environments
 __pycache__/
 *.py[cod]
 *$py.class
+.venv/
+env/
+venv/
+.env
 
-# Output files
+# Generated files
+debug_html/
+*.log
 *.xlsx
 *.docx
 ~$*
 
-# Debug/Temp files
-debug_html/
-
-# Environments
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
 # macOS
 .DS_Store
+
+# SQLite runtime sidecars. Keep the bundled database snapshot tracked.
+scraper/db/*.db-shm
+scraper/db/*.db-wal
