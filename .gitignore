@@ -1,12 +1,22 @@
+# Python caches and local environments
 __pycache__/
 *.py[cod]
-.DS_Store
+*$py.class
 .venv/
+env/
+venv/
+.env
+
+# Generated files
 debug_html/
 *.log
+*.xlsx
+*.docx
+~$*
 
-# SQLite runtime sidecars are transient; the bundled database snapshot is
-# intentionally kept so a fresh deployment starts with the current dataset.
+# macOS
+.DS_Store
+
+# SQLite runtime sidecars. Keep the bundled database snapshot tracked.
 scraper/db/*.db-shm
 scraper/db/*.db-wal
-Event Hunter.xlsx

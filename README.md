@@ -1,8 +1,7 @@
 # Event Hunter
 
 Portable event dashboard and scraper. The frontend, API, MCP bridge, scraper
-adapters, SQLite data layer, and deployment configuration live in this one
-project.
+adapters, SQLite data layer, and Render configuration live in this project.
 
 ## Project layout
 
@@ -11,8 +10,14 @@ index.html / styles.css / app.js   dashboard UI
 api_server.py                       dashboard + scraper API
 remote_mcp_server.py                Streamable HTTP MCP bridge
 scraper/                            bundled scraper and SQLite data layer
+adapters/, run.py, db.py            original scraper compatibility files
 render.yaml                         Render web-service configuration
 ```
+
+The original scraper remains available at the repository root for existing
+cron, Claude Code, and N8N workflows. The dashboard uses the portable copy in
+`scraper/` by default and can be pointed at another checkout with
+`EVENT_HUNTER_SCRAPER_ROOT`.
 
 ## Run locally
 
@@ -30,6 +35,13 @@ To run a scrape directly:
 ```bash
 python3 scraper/run.py --with-aggregators
 python3 scraper/export_xlsx.py "Event Hunter.xlsx"
+```
+
+The original root-level commands remain supported:
+
+```bash
+python3 run.py
+python3 export_xlsx.py
 ```
 
 To run the remote MCP bridge locally:
@@ -50,3 +62,11 @@ the build command, start command, and `/api/health` check. Render provides the
 The free Render filesystem is ephemeral. For production use, move the SQLite
 database to persistent storage or a hosted database so a restart does not
 discard newly scraped records.
+
+## Scraper notes
+
+The database is the source of truth and the workbook is a generated snapshot.
+The scraper tracks event metadata, speaker changes, exhibitors, and fetch
+errors. It uses polite delays and does not bypass logins, paywalls, CAPTCHAs,
+or bot protection. Detailed scraper notes and selector guidance remain in
+`scraper/README.md`.
