@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "event-hunter": {
+      "command": "python3",
+      "args": ["scraper/mcp_server.py"]
+    }
+  }
+}

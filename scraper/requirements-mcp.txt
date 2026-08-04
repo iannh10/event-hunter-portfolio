@@ -1,0 +1,2 @@
+# Optional dependency for the Claude Code MCP bridge.
+mcp>=1.0
