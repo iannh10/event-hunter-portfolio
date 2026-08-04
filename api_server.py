@@ -13,12 +13,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 
-FRONTEND_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent
+FRONTEND_ROOT = Path(
+    os.getenv("EVENT_HUNTER_FRONTEND_ROOT", str(PROJECT_ROOT / "frontend"))
+).expanduser().resolve()
 # The scraper ships with this project.  EVENT_HUNTER_SCRAPER_ROOT remains an
 # escape hatch for local development when the scraper is kept in a sibling
 # checkout.
 SCRAPER_ROOT = Path(
-    os.getenv("EVENT_HUNTER_SCRAPER_ROOT", str(FRONTEND_ROOT / "scraper"))
+    os.getenv("EVENT_HUNTER_SCRAPER_ROOT", str(PROJECT_ROOT / "scraper"))
 ).expanduser().resolve()
 sys.path.insert(0, str(SCRAPER_ROOT))
 

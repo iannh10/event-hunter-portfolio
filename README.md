@@ -6,7 +6,7 @@ adapters, SQLite data layer, and Render configuration live in this project.
 ## Project layout
 
 ```text
-index.html / styles.css / app.js   dashboard UI
+frontend/                           dashboard UI for Vercel
 api_server.py                       dashboard + scraper API
 remote_mcp_server.py                Streamable HTTP MCP bridge
 scraper/                            bundled scraper and SQLite data layer
@@ -15,8 +15,9 @@ render.yaml                         Render web-service configuration
 ```
 
 The original scraper remains available at the repository root for existing
-cron, Claude Code, and N8N workflows. The dashboard uses the portable copy in
-`scraper/` by default and can be pointed at another checkout with
+cron, Claude Code, and N8N workflows. The dashboard uses the frontend in
+`frontend/` and the portable scraper copy in `scraper/` by default. The
+scraper can be pointed at another checkout with
 `EVENT_HUNTER_SCRAPER_ROOT`.
 
 ## Run locally
@@ -62,6 +63,13 @@ the build command, start command, and `/api/health` check. Render provides the
 The free Render filesystem is ephemeral. For production use, move the SQLite
 database to persistent storage or a hosted database so a restart does not
 discard newly scraped records.
+
+## Deploy the dashboard on Vercel
+
+Import this GitHub repository into Vercel and set **Root Directory** to
+`frontend`. Leave the framework, build command, and output directory at their
+static-site defaults. This keeps Vercel focused on the HTML/CSS/JavaScript
+dashboard; the Python API and scraper belong on Render.
 
 ## Scraper notes
 
