@@ -3,94 +3,59 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f8fb" />
+    <meta name="theme-color" content="#0A0A0A" />
     <title>EventScout — Marketing Events Intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="app-shell">
-      <aside class="sidebar">
-        <div class="brand">
-          <div class="brand-mark">✦</div>
-          <div>
-            <strong>EventScout</strong>
-            <span>Marketing intelligence</span>
-          </div>
+      <header class="topbar">
+        <div class="topbar-left">
+          <a class="brand" href="#events" aria-label="EventScout home"><span class="brand-mark">✦</span><span class="brand-name">EventScout</span><span class="brand-divider">/</span><span class="brand-context">Marketing intelligence</span></a>
+          <nav class="main-nav" aria-label="Main navigation">
+            <a class="nav-item active" data-view="events" href="#events">Events <span class="nav-count">128</span></a>
+            <a class="nav-item" data-view="shortlist" href="#shortlist">Shortlist <span class="nav-count">12</span></a>
+            <a class="nav-item" data-view="calendar" href="#calendar">Calendar</a>
+          </nav>
         </div>
-
-        <nav class="main-nav" aria-label="Main navigation">
-          <a class="nav-item active" data-view="events" href="#events"><span class="nav-icon">▦</span> Events <span class="nav-count">128</span></a>
-          <a class="nav-item" data-view="shortlist" href="#shortlist"><span class="nav-icon">♡</span> Shortlist <span class="nav-count">12</span></a>
-          <a class="nav-item" data-view="calendar" href="#calendar"><span class="nav-icon">◷</span> Calendar</a>
-          <a class="nav-item" href="#agent"><span class="nav-icon">✧</span> Agent Runs</a>
-        </nav>
-
-        <div class="sidebar-section">
-          <p class="eyebrow">Saved views</p>
-          <a class="saved-view" href="#"><span class="view-dot purple"></span> West Coast 2027 <span>›</span></a>
-          <a class="saved-view" href="#"><span class="view-dot green"></span> SaaS leadership <span>›</span></a>
-          <a class="saved-view" href="#"><span class="view-dot orange"></span> Needs verification <span>›</span></a>
+        <div class="top-actions">
+          <div class="breadcrumb"><span>Workspace</span><span>/</span><strong>Events</strong></div>
+          <label class="theme-control"><span id="theme-toggle-label">Light Mode</span><input id="theme-toggle" type="checkbox" role="switch" aria-label="Use dark mode" /><i class="theme-switch" aria-hidden="true"></i></label>
+          <button class="secondary-button" id="export-button" type="button">Evidence</button>
         </div>
-
-        <div class="sidebar-bottom">
-          <div class="agent-status"><span class="status-pulse"></span><div><strong id="agent-status-title">Agent is ready</strong><small id="agent-status-detail">Last sync 8 min ago</small></div></div>
-          <button class="user-profile" type="button"><span class="avatar">IK</span><span><strong>Ian Kim</strong><small>Workspace owner</small></span><span class="more">•••</span></button>
-        </div>
-      </aside>
+      </header>
 
       <main class="main-content" id="events">
-        <header class="topbar">
-          <div class="breadcrumb"><span>Workspace</span><span>/</span><strong>Events</strong></div>
-          <div class="top-actions"><label class="theme-control"><input id="theme-toggle" type="checkbox" role="switch" aria-label="Use dark mode" /><span id="theme-toggle-label">Dark mode</span></label></div>
-        </header>
-
-        <div class="content-wrap">
+        <div class="editorial-shell">
           <div id="events-view" class="view-panel">
-          <section class="page-heading">
-            <div class="heading-copy"><h1>Marketing Events</h1><span class="heading-meta">US · 2027 · <span id="heading-count">6 results</span></span></div>
-            <button class="primary-button" id="run-agent" type="button">Run Event Scout</button>
-          </section>
+            <div class="status-banner"><span class="status-dot"></span><div><strong id="agent-status-title">Live event index</strong><p id="agent-status-detail">Upcoming US events · speaker data included</p></div><span class="status-label">Ready</span></div>
 
-          <section class="brief-card" aria-label="Incoming Claude request">
-            <div class="claude-mark">✦</div>
-            <div class="brief-body">
-              <div class="brief-label"><span>Incoming Claude Brief</span><span class="connected"><i></i> Connected</span></div>
-              <input id="brief-input" value="Find B2B SaaS marketing events in the US with active speaker lineups" aria-label="Claude research brief" />
-              <div class="brief-meta"><span>⌖ United States</span><span>◷ 2027 calendar</span><span>♙ Speaker data included</span></div>
+            <section class="context-card" aria-label="EventScout context">
+              <div class="persona"><span class="persona-avatar">ES</span><div><h2>EventScout</h2><p>US marketing event intelligence</p><label class="brief-input-wrap"><span>Research brief</span><input id="brief-input" value="Find B2B marketing events in the US with active speaker lineups" aria-label="Research brief" /></label><div class="skill-pills"><span>US events</span><span>Speaker data</span><span>Upcoming only</span></div></div></div>
+              <div class="context-actions"><button class="primary-button" id="run-agent" type="button">Run Event Scout</button><a class="secondary-button" href="#shortlist">Shortlist</a><a class="secondary-button" href="#calendar">Calendar</a></div>
+            </section>
+
+            <div class="editorial-grid">
+              <section class="primary-column">
+                <header class="editorial-heading"><h1>Recommended events</h1><p>Upcoming opportunities ranked from closest to furthest from today · <span id="heading-count">6 results</span></p></header>
+                <section class="event-panel">
+                  <div class="event-panel-header"><div><span class="eyebrow">Event index</span><h2>Upcoming events</h2></div><div class="event-pagination" aria-label="Event pages"><button class="pagination-button" id="events-prev" type="button" aria-label="Previous events" disabled>←</button><span id="events-page">0 of 0</span><button class="pagination-button" id="events-next" type="button" aria-label="Next events">→</button></div></div>
+                  <div class="event-toolbar"><label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Search events, speakers, cities..." autocomplete="off" /></label><div class="filter-chips" role="group" aria-label="Event filters"><button class="filter-chip active" data-filter="all" type="button">All events</button><button class="filter-chip" data-filter="shortlist" type="button">Shortlist</button><button class="filter-chip" data-filter="upcoming" type="button">Upcoming</button></div><label class="range-inline">Range <select id="range-filter" aria-label="Event range"><option value="since_last_sync">Since Last Sync</option><option value="30d">Next 30 Days</option><option value="90d">Next 90 Days</option><option value="6m">Next 6 Months</option><option value="12m">Next 12 Months</option><option value="all">All Available</option></select></label><label class="sort-inline">Sort <select id="sort-filter" aria-label="Sort events"><option value="date">Closest date</option><option value="name">Name</option></select></label></div>
+                  <span id="result-count" class="sr-only">0 results</span>
+                  <div class="event-list" id="event-table-body" role="list"></div>
+                  <div class="empty-state" id="empty-state" hidden><strong>No events found</strong><p>Try a different search or clear your filters.</p></div>
+                </section>
+              </section>
+
+              <aside class="right-rail" aria-label="Event context">
+                <section class="rail-panel"><h2>Focus lens</h2><p class="rail-subtitle">Tune the index to match what you want to do.</p><div class="rail-list"><div class="rail-row selected"><span class="icon-tile tone-green">◎</span><div><strong>Upcoming events</strong><small>Closest dates first</small></div><span class="rail-check">✓</span></div><div class="rail-row"><span class="icon-tile tone-blue">⌁</span><div><strong>Speaker lineups</strong><small>Public names and roles</small></div></div><div class="rail-row"><span class="icon-tile tone-amber">↗</span><div><strong>New discoveries</strong><small>Not yet in the workbook</small></div></div></div></section>
+                <section class="rail-panel"><h2>Data quality</h2><p class="rail-subtitle">The current index reflects the latest scraper pass.</p><div class="quality-score"><strong>96%</strong><span>confidence</span></div><div class="quality-bar"><i></i></div><div class="rail-meta"><span>Event sources</span><strong>Public pages</strong></div><div class="rail-meta"><span>Last sync</span><strong id="rail-sync">8 min ago</strong></div></section>
+                <section class="rail-panel"><h2>Workspace</h2><p class="rail-subtitle">Move between your working views.</p><a class="rail-link" href="#shortlist"><span class="icon-tile tone-green">♡</span><span><strong>Shortlist</strong><small>Saved for follow-up</small></span><b>→</b></a><a class="rail-link" href="#calendar"><span class="icon-tile tone-blue">◷</span><span><strong>Calendar</strong><small>Browse by month</small></span><b>→</b></a></section>
+              </aside>
             </div>
-            <span class="brief-source">via Claude</span>
-          </section>
-
-          <section class="metric-grid" aria-label="Event overview">
-            <article class="metric-card"><div class="metric-top"><span class="metric-icon violet">✦</span><span class="trend up">↗ 14%</span></div><strong>128</strong><span>Events discovered</span></article>
-            <article class="metric-card"><div class="metric-top"><span class="metric-icon rose">♡</span><span class="trend up">↗ 3 this week</span></div><strong>12</strong><span>On your shortlist</span></article>
-            <article class="metric-card"><div class="metric-top"><span class="metric-icon amber">◷</span><span class="trend neutral">Next 90 days</span></div><strong>24</strong><span>Upcoming events</span></article>
-            <article class="metric-card accent-card"><div class="metric-top"><span class="metric-icon white">✧</span><span class="trend light">Live sync</span></div><strong>96%</strong><span>Data confidence</span></article>
-          </section>
-
-          <section class="workspace-card">
-            <div class="workspace-toolbar">
-              <div class="section-title"><h2>All Events</h2><span class="result-count" id="result-count">6 results</span></div>
-              <div class="toolbar-actions"><button class="secondary-button" id="export-button" type="button">Export</button></div>
-            </div>
-            <div class="search-row">
-              <label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Search events, speakers, cities..." autocomplete="off" /></label>
-              <div class="filter-chips" role="group" aria-label="Active filters"><button class="filter-chip active" data-filter="all" type="button">All Events <span>×</span></button><button class="filter-chip" data-filter="shortlist" type="button">Shortlist <span>×</span></button><button class="filter-chip" data-filter="upcoming" type="button">Upcoming <span>×</span></button><label class="range-inline">Event Range <select id="range-filter" aria-label="Event Range"><option value="since_last_sync">Since Last Sync</option><option value="30d">Next 30 Days</option><option value="90d">Next 90 Days</option><option value="6m">Next 6 Months</option><option value="12m">Next 12 Months</option><option value="all">All Available</option></select></label><label class="sort-inline">Sort <select id="sort-filter" aria-label="Sort Events"><option value="date">Date</option><option value="name">Name</option></select></label></div>
-            </div>
-
-            <div class="table-scroll">
-              <table>
-                <thead><tr><th class="favorite-col"></th><th>Event</th><th>Date & location</th><th>Speakers</th><th>Verified</th><th></th></tr></thead>
-                <tbody id="event-table-body"></tbody>
-              </table>
-              <div class="empty-state" id="empty-state" hidden><span>⌕</span><strong>No events found</strong><p>Try a different search or clear your filters.</p></div>
-            </div>
-          </section>
-
-          <section class="bottom-grid">
-            <article class="insight-card"><div class="card-heading"><div><p class="eyebrow">Your shortlist</p><h3>Worth a closer look</h3></div><a href="#shortlist">View all <span>→</span></a></div><div id="shortlist-list" class="shortlist-list"></div></article>
-            <article class="insight-card activity-card"><div class="card-heading"><div><p class="eyebrow">Agent activity</p><h3>Keeping your data fresh</h3></div><span class="live-label"><i></i> Live</span></div><div class="activity-list"><div class="activity-row"><span class="activity-check">✓</span><div><strong>Checked speaker lineups</strong><small>42 events · 8 min ago</small></div><span class="activity-done">Done</span></div><div class="activity-row"><span class="activity-check">✓</span><div><strong>Verified event dates</strong><small>18 events · 24 min ago</small></div><span class="activity-done">Done</span></div><div class="activity-row"><span class="activity-running">⋯</span><div><strong>Scanning new conferences</strong><small>Currently running</small></div><span class="activity-live">Running</span></div></div></article>
-          </section>
           </div>
 
           <section id="shortlist-view" class="view-panel secondary-view" hidden>
@@ -101,7 +66,7 @@
 
           <section id="calendar-view" class="view-panel secondary-view" hidden>
             <header class="view-heading"><div><h1>Calendar</h1><span class="heading-meta">Upcoming event schedule</span></div><button class="secondary-button" id="calendar-today" type="button">Today</button></header>
-            <div class="calendar-toolbar"><button class="calendar-nav" id="calendar-prev" type="button" aria-label="Previous month">←</button><strong id="calendar-month">September 2027</strong><button class="calendar-nav" id="calendar-next" type="button" aria-label="Next month">→</button></div>
+            <div class="calendar-toolbar"><button class="calendar-nav" id="calendar-prev" type="button" aria-label="Previous month">←</button><strong id="calendar-month">Current month</strong><button class="calendar-nav" id="calendar-next" type="button" aria-label="Next month">→</button></div>
             <div id="calendar-grid" class="calendar-grid"></div>
             <div class="calendar-agenda"><div class="view-toolbar"><span class="result-count">Agenda</span><span class="view-hint">Events in this month</span></div><div id="calendar-agenda-list" class="compact-list"></div></div>
           </section>
@@ -110,27 +75,8 @@
     </div>
 
     <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
-    <aside class="event-drawer" id="event-drawer" aria-hidden="true" aria-labelledby="drawer-title">
-      <div class="drawer-top"><span class="drawer-label">Event profile</span><button class="close-button" id="close-drawer" type="button" aria-label="Close event details">×</button></div>
-      <div id="drawer-content"></div>
-    </aside>
-    <div class="run-backdrop" id="run-backdrop" hidden>
-      <section class="run-panel" role="dialog" aria-modal="true" aria-labelledby="run-title">
-        <div class="run-header"><span class="run-brand"><span>✦</span> Claude + EventScout</span><span class="run-live"><i></i> Live research</span></div>
-        <div class="run-orb">✦</div>
-        <p class="eyebrow">Research brief</p>
-        <h2 id="run-title">Finding the right events</h2>
-        <p class="run-query" id="run-query">Find B2B SaaS marketing events in the US with active speaker lineups</p>
-        <p class="run-range" id="run-range">Event range: Since Last Sync</p>
-        <div class="run-steps" id="run-steps">
-          <div class="run-step" data-step="discover"><span class="step-icon">1</span><div><strong>Discover event websites</strong><small>Searching trusted event sources</small></div><span class="step-state">Waiting</span></div>
-          <div class="run-step" data-step="extract"><span class="step-icon">2</span><div><strong>Extract event details</strong><small>Dates, locations, categories, links</small></div><span class="step-state">Waiting</span></div>
-          <div class="run-step" data-step="speakers"><span class="step-icon">3</span><div><strong>Find speaker lineups</strong><small>Names, roles, and profile links</small></div><span class="step-state">Waiting</span></div>
-          <div class="run-step" data-step="verify"><span class="step-icon">4</span><div><strong>Verify and organize results</strong><small>Preparing clean dashboard rows</small></div><span class="step-state">Waiting</span></div>
-        </div>
-        <div class="run-footer"><span class="run-footer-status" id="run-footer-status">Agent is preparing your research run...</span><button class="secondary-button" id="cancel-run" type="button">Cancel</button></div>
-      </section>
-    </div>
+    <aside class="event-drawer" id="event-drawer" aria-hidden="true" aria-labelledby="drawer-title"><div class="drawer-top"><span class="drawer-label">Event profile</span><button class="close-button" id="close-drawer" type="button" aria-label="Close event details">×</button></div><div id="drawer-content"></div></aside>
+    <div class="run-backdrop" id="run-backdrop" hidden><section class="run-panel" role="dialog" aria-modal="true" aria-labelledby="run-title"><div class="run-header"><span class="run-brand">✦ EventScout live research</span><span class="run-live"><i></i> Live research</span></div><div class="run-orb">✦</div><p class="eyebrow">Research brief</p><h2 id="run-title">Finding the right events</h2><p class="run-query" id="run-query">Find B2B SaaS marketing events in the US with active speaker lineups</p><p class="run-range" id="run-range">Event range: Since Last Sync</p><div class="run-steps" id="run-steps"><div class="run-step" data-step="discover"><span class="step-icon">1</span><div><strong>Discover event websites</strong><small>Searching trusted event sources</small></div><span class="step-state">Waiting</span></div><div class="run-step" data-step="extract"><span class="step-icon">2</span><div><strong>Extract event details</strong><small>Dates, locations, categories, links</small></div><span class="step-state">Waiting</span></div><div class="run-step" data-step="speakers"><span class="step-icon">3</span><div><strong>Find speaker lineups</strong><small>Names, roles, and profile links</small></div><span class="step-state">Waiting</span></div><div class="run-step" data-step="verify"><span class="step-icon">4</span><div><strong>Verify and organize results</strong><small>Preparing clean dashboard rows</small></div><span class="step-state">Waiting</span></div></div><div class="run-footer"><span class="run-footer-status" id="run-footer-status">Agent is preparing your research run...</span><button class="secondary-button" id="cancel-run" type="button">Cancel</button></div></section></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="./app.js"></script>
   </body>
