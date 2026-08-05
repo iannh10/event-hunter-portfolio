@@ -7,7 +7,8 @@ let events = [
   { id: 6, name: "Content Marketing World", type: "Conference", date: "Aug 18–21, 2027", month: "Aug", location: "Cleveland, OH", region: "Midwest", speakers: [{ name: "Ann Handley", role: "Chief Content Officer", initials: "AH", color: "#6d62d9" }, { name: "Brian Clark", role: "Founder, Copyblogger", initials: "BC", color: "#6bb38c" }, { name: "Jasmine Lee", role: "Content Director, Webflow", initials: "JL", color: "#da9c58" }], speakerCount: 45, verified: "Yesterday", description: "A community-driven conference for content leaders exploring strategy, storytelling, AI, and the future of brand publishing.", audience: "Content & brand marketers", size: "3,000+ attendees", sponsorship: "Available", website: "https://www.contentmarketingworld.com", logo: "C", logoColor: "#639bc5", shortlisted: false }
 ];
 
-const state = { query: "", quick: "all", region: "all", type: "all", sort: "date", range: "since_last_sync", view: "events" };
+const state = { query: "", quick: "all", region: "all", type: "all", sort: "date", range: "since_last_sync", view: "events", eventPage: 0 };
+const eventPageSize = 20;
 let liveApiAvailable = false;
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#039;", '"': "&quot;" }[char]));
@@ -29,7 +30,7 @@ const preferredTheme = window.matchMedia("(prefers-color-scheme: dark)").matches
 setTheme(savedTheme === "dark" || savedTheme === "light" ? savedTheme : preferredTheme, false);
 themeToggle.addEventListener("change", () => setTheme(themeToggle.checked ? "dark" : "light"));
 
-const planningStart = new Date(2027, 0, 1);
+const planningStart = currentMonthCursor();
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const rangeDays = { "30d": 30, "90d": 90, "6m": 183, "12m": 365 };
 function currentMonthCursor() {
@@ -64,12 +65,26 @@ function renderEvents() {
     return matchesQuery && matchesQuick && matchesRange && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
   });
   if (state.sort === "name") visible.sort((a, b) => a.name.localeCompare(b.name));
-  if (state.sort === "date") visible.sort((a, b) => a.id - b.id);
+  if (state.sort === "date") visible.sort((a, b) => {
+    const aDate = eventStartDate(a);
+    const bDate = eventStartDate(b);
+    if (aDate && bDate) return aDate - bDate || a.name.localeCompare(b.name);
+    if (aDate) return -1;
+    if (bDate) return 1;
+    return a.name.localeCompare(b.name);
+  });
+  const pageCount = Math.max(1, Math.ceil(visible.length / eventPageSize));
+  state.eventPage = Math.min(state.eventPage, pageCount - 1);
+  const pageStart = state.eventPage * eventPageSize;
+  const pageEvents = visible.slice(pageStart, pageStart + eventPageSize);
   $("#result-count").textContent = `${visible.length} result${visible.length === 1 ? "" : "s"}`;
   $("#heading-count").textContent = `${visible.length} result${visible.length === 1 ? "" : "s"}`;
+  $("#events-page").textContent = visible.length ? `${pageStart + 1}–${Math.min(pageStart + eventPageSize, visible.length)} of ${visible.length}` : "0 of 0";
+  $("#events-prev").disabled = state.eventPage === 0;
+  $("#events-next").disabled = state.eventPage >= pageCount - 1;
   $("#empty-state p").textContent = state.range === "since_last_sync" || state.range === "all" ? "Try a different search or clear your filters." : "No demo events fall within this event range yet.";
   $("#empty-state").hidden = visible.length !== 0;
-  $("#event-table-body").innerHTML = visible.map(eventRow).join("");
+  $("#event-table-body").innerHTML = pageEvents.map(eventRow).join("");
   $("#event-table-body").querySelectorAll("[data-event-id]").forEach((element) => element.addEventListener("click", (event) => {
     if (event.target.closest(".favorite-button")) return;
     openDrawer(Number(element.dataset.eventId));
@@ -159,15 +174,18 @@ function closeDrawer() { $("#event-drawer").classList.remove("open"); $("#event-
 let toastTimer;
 function showToast(message) { const toast = $("#toast"); toast.textContent = message; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2500); }
 
-$("#search-input").addEventListener("input", (event) => { state.query = event.target.value.trim(); renderEvents(); });
-document.querySelectorAll(".filter-chip").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll(".filter-chip").forEach((item) => item.classList.remove("active")); const selected = button.dataset.filter === state.quick ? "all" : button.dataset.filter; state.quick = selected; document.querySelector(`.filter-chip[data-filter="${selected}"]`).classList.add("active"); renderEvents(); }));
-$("#sort-filter").addEventListener("change", (event) => { state.sort = event.target.value; renderEvents(); });
+$("#search-input").addEventListener("input", (event) => { state.query = event.target.value.trim(); state.eventPage = 0; renderEvents(); });
+document.querySelectorAll(".filter-chip").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll(".filter-chip").forEach((item) => item.classList.remove("active")); const selected = button.dataset.filter === state.quick ? "all" : button.dataset.filter; state.quick = selected; state.eventPage = 0; document.querySelector(`.filter-chip[data-filter="${selected}"]`).classList.add("active"); renderEvents(); }));
+$("#sort-filter").addEventListener("change", (event) => { state.sort = event.target.value; state.eventPage = 0; renderEvents(); });
 $("#range-filter").addEventListener("change", (event) => {
   state.range = event.target.value;
+  state.eventPage = 0;
   const label = event.target.options[event.target.selectedIndex].text;
   if (liveApiAvailable) loadLiveEvents(state.range); else renderEvents();
   showToast(`Event Scout will search: ${label}`);
 });
+$("#events-prev").addEventListener("click", () => { if (state.eventPage > 0) { state.eventPage -= 1; renderEvents(); } });
+$("#events-next").addEventListener("click", () => { state.eventPage += 1; renderEvents(); });
 $("#close-drawer").addEventListener("click", closeDrawer); $("#drawer-backdrop").addEventListener("click", closeDrawer); document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeDrawer(); closeResearchRun(); } });
 
 function setView(view) {

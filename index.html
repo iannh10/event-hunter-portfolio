@@ -27,7 +27,7 @@
 
         <div class="sidebar-section">
           <p class="eyebrow">Saved views</p>
-          <a class="saved-view" href="#"><span class="view-dot purple"></span> West Coast 2027 <span>›</span></a>
+          <a class="saved-view" href="#"><span class="view-dot purple"></span> West Coast events <span>›</span></a>
           <a class="saved-view" href="#"><span class="view-dot green"></span> SaaS leadership <span>›</span></a>
           <a class="saved-view" href="#"><span class="view-dot orange"></span> Needs verification <span>›</span></a>
         </div>
@@ -47,7 +47,7 @@
         <div class="content-wrap">
           <div id="events-view" class="view-panel">
           <section class="page-heading">
-            <div class="heading-copy"><h1>Marketing Events</h1><span class="heading-meta">US · 2027 · <span id="heading-count">6 results</span></span></div>
+            <div class="heading-copy"><h1>Marketing Events</h1><span class="heading-meta">US · Upcoming · <span id="heading-count">6 results</span></span></div>
             <button class="primary-button" id="run-agent" type="button">Run Event Scout</button>
           </section>
 
@@ -56,7 +56,7 @@
             <div class="brief-body">
               <div class="brief-label"><span>Incoming Claude Brief</span><span class="connected"><i></i> Connected</span></div>
               <input id="brief-input" value="Find B2B SaaS marketing events in the US with active speaker lineups" aria-label="Claude research brief" />
-              <div class="brief-meta"><span>⌖ United States</span><span>◷ 2027 calendar</span><span>♙ Speaker data included</span></div>
+              <div class="brief-meta"><span>⌖ United States</span><span>◷ Upcoming calendar</span><span>♙ Speaker data included</span></div>
             </div>
             <span class="brief-source">via Claude</span>
           </section>
@@ -71,7 +71,7 @@
           <section class="workspace-card">
             <div class="workspace-toolbar">
               <div class="section-title"><h2>All Events</h2><span class="result-count" id="result-count">6 results</span></div>
-              <div class="toolbar-actions"><button class="secondary-button" id="export-button" type="button">Export</button></div>
+              <div class="toolbar-actions"><div class="event-pagination" aria-label="Event pages"><button class="pagination-button" id="events-prev" type="button" aria-label="Previous events" disabled>←</button><span id="events-page">0 of 0</span><button class="pagination-button" id="events-next" type="button" aria-label="Next events">→</button></div><button class="secondary-button" id="export-button" type="button">Export</button></div>
             </div>
             <div class="search-row">
               <label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Search events, speakers, cities..." autocomplete="off" /></label>
