@@ -32,7 +32,11 @@ themeToggle.addEventListener("change", () => setTheme(themeToggle.checked ? "dar
 const planningStart = new Date(2027, 0, 1);
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const rangeDays = { "30d": 30, "90d": 90, "6m": 183, "12m": 365 };
-let calendarCursor = new Date(2027, 8, 1);
+function currentMonthCursor() {
+  const today = new Date();
+  return new Date(today.getFullYear(), today.getMonth(), 1);
+}
+let calendarCursor = currentMonthCursor();
 
 function eventStartDate(event) {
   const match = event.date.match(/([A-Za-z]{3})\s+(\d{1,2}).*?(\d{4})/);
@@ -170,14 +174,17 @@ function setView(view) {
   document.querySelectorAll(".main-nav [data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
   $(".breadcrumb strong").textContent = view === "shortlist" ? "Shortlist" : view.charAt(0).toUpperCase() + view.slice(1);
   if (view === "shortlist") renderShortlistView();
-  if (view === "calendar") renderCalendar();
+  if (view === "calendar") {
+    calendarCursor = currentMonthCursor();
+    renderCalendar();
+  }
 }
 
 document.querySelectorAll(".main-nav [data-view]").forEach((item) => item.addEventListener("click", (event) => { event.preventDefault(); setView(item.dataset.view); }));
 document.querySelectorAll('a[href="#shortlist"]').forEach((item) => item.addEventListener("click", (event) => { event.preventDefault(); setView("shortlist"); }));
 $("#calendar-prev").addEventListener("click", () => { calendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth() - 1, 1); renderCalendar(); });
 $("#calendar-next").addEventListener("click", () => { calendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth() + 1, 1); renderCalendar(); });
-$("#calendar-today").addEventListener("click", () => { calendarCursor = new Date(2027, 8, 1); renderCalendar(); });
+$("#calendar-today").addEventListener("click", () => { calendarCursor = currentMonthCursor(); renderCalendar(); });
 $("#shortlist-export").addEventListener("click", () => showToast("Your shortlist is ready to export"));
 
 let runTimers = [];
