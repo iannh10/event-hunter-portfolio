@@ -108,6 +108,7 @@ function renderShortlistView() {
 function renderCalendar() {
   const year = calendarCursor.getFullYear();
   const month = calendarCursor.getMonth();
+  const today = new Date();
   $("#calendar-month").textContent = `${monthNames[month]} ${year}`;
   const firstDay = new Date(year, month, 1).getDay();
   const dayCount = new Date(year, month + 1, 0).getDate();
@@ -120,7 +121,8 @@ function renderCalendar() {
       const date = eventStartDate(event);
       return date && date.getFullYear() === year && date.getMonth() === month && date.getDate() === day;
     });
-    cells.push(`<div class="calendar-day"><span class="calendar-date">${day}</span>${dayEvents.map((event) => `<button class="calendar-event" data-event-id="${event.id}" type="button">${escapeHtml(event.name)}</button>`).join("")}</div>`);
+    const isToday = today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
+    cells.push(`<div class="calendar-day${isToday ? " today-day" : ""}"><span class="calendar-date"${isToday ? ' aria-current="date"' : ""}>${day}</span>${dayEvents.map((event) => `<button class="calendar-event" data-event-id="${event.id}" type="button">${escapeHtml(event.name)}</button>`).join("")}</div>`);
   }
   $("#calendar-grid").innerHTML = cells.join("");
   $("#calendar-grid").querySelectorAll("[data-event-id]").forEach((item) => item.addEventListener("click", () => openDrawer(Number(item.dataset.eventId))));
