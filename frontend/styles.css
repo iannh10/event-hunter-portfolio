@@ -192,8 +192,10 @@ tbody tr:hover { background: #fbfbfd; }
 .calendar-weekday, .calendar-day { min-height: 78px; padding: 8px; border-right: .5px solid var(--border); border-bottom: .5px solid var(--border); }
 .calendar-weekday { min-height: auto; color: var(--muted); font-size: 13px; }
 .calendar-day { display: flex; flex-direction: column; gap: 6px; }
+.today-day { background: color-mix(in srgb, var(--accent) 7%, var(--canvas)); }
 .muted-day { background: color-mix(in srgb, var(--canvas) 92%, var(--muted)); opacity: .45; }
 .calendar-date { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.today-day .calendar-date { color: var(--accent); font-weight: 500; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .calendar-event { overflow: hidden; padding: 0; border: 0; color: var(--foreground); background: transparent; font-size: 13px; font-weight: 500; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-event:hover { text-decoration: underline; }
 .calendar-agenda { margin-top: 28px; }
