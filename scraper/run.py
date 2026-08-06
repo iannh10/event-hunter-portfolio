@@ -24,9 +24,12 @@ change_log with change_type='fetch_error' so they show up in review,
 not silently swallowed.
 
 Usage:
-  python3 run.py            # single run
+  python3 run.py            # single refresh of tracked events
   python3 run.py --loop     # continuous hourly refresh
   python3 run.py --loop --interval 1800  # refresh every 30 minutes
+
+Directory discovery is intentionally separate and must be invoked on demand.
+It fetches only the known directory URLs in config/discovery.yml.
 """
 import sys
 import time
@@ -67,7 +70,7 @@ def metadata_dict(event_meta):
 
 
 def run_aggregators():
-    """Scrapes aggregator sites to discover new events and add them as stubs."""
+    """Fetch configured directory pages and add verified event candidates."""
     db.init_db()
     conn = db.get_conn()
     summary = {
@@ -81,55 +84,64 @@ def run_aggregators():
 
     logger.info("=== Running Aggregators ===")
     for agg_meta, scrape_fn in AGGREGATOR_REGISTRY:
-        summary["checked"] += 1
-        logger.info(f"Checking aggregator: {agg_meta.name}")
-
-        try:
-            if agg_meta.fetch_fn:
-                payload = agg_meta.fetch_fn()
-            else:
-                domain = urlparse(agg_meta.source_url).netloc
-                fetcher.polite_delay(domain)
-                payload = fetcher.fetch(
-                    agg_meta.source_url,
-                    render=agg_meta.render,
-                    wait_selector=agg_meta.wait_selector,
-                )
-            summary["fetched"] += 1
-        except Exception as e:
-            logger.error(f"[{agg_meta.aggregator_id}] fetch failed: {e}")
+        source_urls = tuple(getattr(agg_meta, "source_urls", ()) or ())
+        if not source_urls and getattr(agg_meta, "source_url", ""):
+            source_urls = (agg_meta.source_url,)
+        if not source_urls:
+            logger.error(f"[{agg_meta.aggregator_id}] no directory source URLs configured")
             summary["errors"] += 1
             continue
 
-        try:
-            new_events = scrape_fn(payload)
-        except Exception as e:
-            logger.error(f"[{agg_meta.aggregator_id}] parse failed: {e}")
-            summary["errors"] += 1
-            continue
+        for source_url in source_urls:
+            summary["checked"] += 1
+            logger.info(f"Checking directory: {agg_meta.name} ({source_url})")
 
-        # Upsert the discovered events
-        new_count = 0
-        refreshed_count = 0
-        for event_meta in new_events:
-            existing = conn.execute(
-                "SELECT 1 FROM events WHERE event_id = ?",
-                (event_meta.event_id,),
-            ).fetchone()
-            db.upsert_event(conn, metadata_dict(event_meta))
-            if existing is None:
-                new_count += 1
-            else:
-                refreshed_count += 1
+            try:
+                if agg_meta.fetch_fn:
+                    payload = agg_meta.fetch_fn()
+                else:
+                    domain = urlparse(source_url).netloc
+                    fetcher.polite_delay(domain)
+                    payload = fetcher.fetch(
+                        source_url,
+                        render=agg_meta.render,
+                        wait_selector=agg_meta.wait_selector,
+                    )
+                summary["fetched"] += 1
+            except Exception as e:
+                logger.error(f"[{agg_meta.aggregator_id}] fetch failed for {source_url}: {e}")
+                summary["errors"] += 1
+                continue
 
-        summary["candidates"] += len(new_events)
-        summary["new"] += new_count
-        summary["refreshed"] += refreshed_count
-        conn.commit()
-        logger.info(
-            f"[{agg_meta.aggregator_id}] Candidates: {len(new_events)}, "
-            f"new: {new_count}, refreshed: {refreshed_count}."
-        )
+            try:
+                new_events = scrape_fn(payload, source_url)
+            except Exception as e:
+                logger.error(f"[{agg_meta.aggregator_id}] parse failed for {source_url}: {e}")
+                summary["errors"] += 1
+                continue
+
+            # Upsert the discovered events.
+            new_count = 0
+            refreshed_count = 0
+            for event_meta in new_events:
+                existing = conn.execute(
+                    "SELECT 1 FROM events WHERE event_id = ?",
+                    (event_meta.event_id,),
+                ).fetchone()
+                db.upsert_event(conn, metadata_dict(event_meta))
+                if existing is None:
+                    new_count += 1
+                else:
+                    refreshed_count += 1
+
+            summary["candidates"] += len(new_events)
+            summary["new"] += new_count
+            summary["refreshed"] += refreshed_count
+            conn.commit()
+            logger.info(
+                f"[{agg_meta.aggregator_id}] {source_url}: candidates={len(new_events)}, "
+                f"new={new_count}, refreshed={refreshed_count}."
+            )
 
     conn.close()
     logger.info("=== Aggregators Complete ===")
@@ -203,17 +215,12 @@ def run_exhibitor_sources():
     return summary
 
 
-def run_once(with_aggregators: bool = False):
-    aggregator_summary = None
-    if with_aggregators:
-        aggregator_summary = run_aggregators()
-
+def run_once():
+    """Refresh only conferences already registered in the project."""
     db.init_db()
     conn = db.get_conn()
 
     summary = {"checked": 0, "changed": 0, "errors": 0, "skipped_no_url": 0}
-    if aggregator_summary is not None:
-        summary["aggregator"] = aggregator_summary
 
     for event_meta, scrape_fn in REGISTRY:
         summary["checked"] += 1
@@ -329,10 +336,6 @@ if __name__ == "__main__":
         "--interval", type=int, default=DEFAULT_INTERVAL_SECONDS,
         help=f"Seconds between cycles when --loop is active (default: {DEFAULT_INTERVAL_SECONDS})"
     )
-    parser.add_argument(
-        "--with-aggregators", action="store_true",
-        help="Also run aggregator discovery (do this weekly, not daily)"
-    )
     args = parser.parse_args()
 
     db.init_db()
@@ -340,6 +343,6 @@ if __name__ == "__main__":
     if args.loop:
         run_loop(args.interval)
     else:
-        result = run_once(with_aggregators=args.with_aggregators)
+        result = run_once()
         export_xlsx()
     sys.exit(0)

@@ -29,14 +29,10 @@ def main() -> int:
         print("EVENT_HUNTER_SCHEDULE_TOKEN is not configured", file=sys.stderr)
         return 2
 
-    include_discovery = os.environ.get(
-        "EVENT_HUNTER_INCLUDE_DISCOVERY", "false"
-    ).strip().casefold() in {"1", "true", "yes", "on"}
-
     response = requests.post(
         f"{base_url}/api/scheduled-scrape",
         headers={"X-Event-Hunter-Token": token},
-        json={"includeDiscovery": include_discovery},
+        json={},
         timeout=60 * 20,
     )
     response.raise_for_status()

@@ -207,7 +207,7 @@ heading3("Pass Criteria")
 bullet("Script runs to completion without uncaught exceptions.")
 bullet("Zero [ERROR] lines in the terminal output.")
 bullet("All JS-heavy sites (Money20/20, Groceryshop) are reached without Playwright timeouts.")
-bullet("The Wikipedia aggregator logs '5 events discovered'.")
+bullet("The directory aggregator logs its checked sources, accepted candidates, and rejection reasons.")
 
 divider()
 
@@ -225,8 +225,8 @@ bullet("Open the generated file: Insika_Conference_Tracker_Export.xlsx")
 
 heading3("Expected Results — Events Calendar Tab")
 bullet("Events are sorted chronologically (closest date at top, furthest at bottom).")
-bullet("Events with 'TBD' dates are grouped at the very bottom of the list.")
-bullet("5 newly discovered Wikipedia tech conferences appear as 'Unconfirmed' stubs.")
+bullet("Rows with unparseable dates are excluded from the Events Calendar tab.")
+bullet("Academic, non-U.S., past, and incomplete directory candidates are rejected before insertion.")
 bullet("Color coding is correct: Green = Confirmed, Amber = Partial, Red = Unconfirmed.")
 
 heading3("Expected Results — Speaker Leads Tab")

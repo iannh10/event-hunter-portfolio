@@ -17,10 +17,11 @@ exhibitors.
 
 ```bash
 python3 run.py                 # one speaker + exhibitor scrape, then export
-python3 run.py --with-aggregators
 python3 export_xlsx.py
 python3 -m unittest discover -s tests -v
 ```
 
-The MCP bridge is `mcp_server.py`. It exposes read operations plus explicit
-discovery, refresh, and workbook-export tools to Claude Code.
+The MCP bridge is `mcp_server.py`. It exposes read operations plus tracked-event
+refresh, on-demand directory-backed `discover_conferences()`, and workbook-export
+tools to Claude Code. Discovery fetches only configured URLs and never runs as
+part of a routine refresh.

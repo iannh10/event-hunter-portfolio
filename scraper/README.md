@@ -35,28 +35,14 @@ python3 cleanup_db.py
 python3 -m unittest discover -s tests -v
 ```
 
-Run search-based aggregator discovery explicitly when researching new events.
-It uses Bing Web Search or Google Custom Search and requires one provider's
-credentials:
+`cleanup_db.py` is dry-run by default. Use `--apply --backup PATH` only after
+reviewing the rows it reports; cleanup deletions are written to `change_log`.
 
-```bash
-# Bing
-export BING_SEARCH_API_KEY="..."
-export EVENT_SEARCH_PROVIDER=bing
-
-# Or Google Custom Search JSON API
-export GOOGLE_SEARCH_API_KEY="..."
-export GOOGLE_CSE_ID="..."
-export EVENT_SEARCH_PROVIDER=google
-
-python3 run.py --with-aggregators
-```
-
-The discovery adapter adds negative Autodesk terms to each query and rejects
-results whose metadata or verified event page mentions Autodesk or Autodesk
-products. It is intentionally conservative and stores only unconfirmed event
-stubs with TBD dates/location until an official source is reviewed. Set
-`EVENT_SEARCH_VERIFY_PAGES=0` only for offline parser tests.
+Routine refreshes do not run discovery. Ask Claude to call
+`discover_conferences()` when you want an on-demand directory pass. It fetches
+the source URLs in `../config/discovery.yml`; it does not call Google, Bing, or
+another search engine API. Candidates with academic signals, missing dates,
+missing locations, past dates, or non-U.S. locations are rejected and logged.
 
 For recurring monitoring:
 
@@ -78,8 +64,8 @@ claude
 If Python is installed at a different path, update the `command` value in
 `.mcp.json`. Claude Code will ask you to approve the project MCP server before
 using it. The bridge exposes database status, events, discovery candidates,
-speakers, exhibitors, recent changes, one-shot refreshes, aggregator discovery,
-and workbook export.
+speakers, exhibitors, recent changes, one-shot tracked-event refreshes,
+on-demand directory discovery, and workbook export.
 
 MCP does not replace scheduling. For Render, the root `render.yaml` provisions
 a 15-minute Cron Job that calls the authenticated dashboard API, keeping the
@@ -92,7 +78,9 @@ workbook is a disposable review and outreach view.
 
 ## Project layout
 
-- `adapters/` — event, speaker, exhibitor, and discovery parsers
+- `adapters/` — event, speaker, exhibitor, and directory-discovery parsers
+- `../config/discovery.yml` — editable directory/index source list
+- `cleanup_db.py` — dry-run-first cleanup for invalid event rows
 - `.agents/skills/us-marketing-event-hunt/SKILL.md` — operating instructions for the agent
 - `db.py` — SQLite schema, normalization, and reconciliation
 - `run.py` — speaker and exhibitor orchestration

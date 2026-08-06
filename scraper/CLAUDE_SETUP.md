@@ -18,14 +18,20 @@ claude
 Claude Code will ask you to approve the project MCP server. The bridge exposes:
 
 - database status, events, candidates, speakers, exhibitors, and recent changes
-- one-shot scraper refreshes
-- opt-in aggregator discovery
+- one-shot refreshes of tracked event pages
+- on-demand directory-backed conference discovery
 - workbook export
 
-Before asking Claude Code to run discovery, configure `BING_SEARCH_API_KEY`
-or `GOOGLE_SEARCH_API_KEY` plus `GOOGLE_CSE_ID`. Discovery uses search results
-only as candidates and applies the strict Autodesk exclusion/page-verification
-filter before writing event stubs.
+Discovery fetches the known directory URLs in `../config/discovery.yml`; it
+does not require or use a Google/Bing/search-provider API key.
+
+Example prompts:
+
+- “Refresh the tracked event pages and export the workbook.”
+- “Find new US CPG packaging trade show candidates and add them.”
+
+The second prompt causes Claude to call `discover_conferences()`. Scheduled
+refreshes never invoke this discovery tool.
 
 MCP does not schedule the scraper. Keep the independent macOS `launchd` job for
 `python3 run.py --loop --interval 900` if you want background 15-minute runs.

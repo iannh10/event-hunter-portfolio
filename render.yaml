@@ -40,5 +40,3 @@ services:
           type: web
           name: event-hunter
           envVarKey: EVENT_HUNTER_SCHEDULE_TOKEN
-      - key: EVENT_HUNTER_INCLUDE_DISCOVERY
-        value: "false"
