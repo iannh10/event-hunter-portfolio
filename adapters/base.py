@@ -5,7 +5,8 @@ Adapter contract. Each site gets one adapter module in adapters/ implementing
 Adding a 12th site later means adding one file here and one line in
 adapters/__init__.py's REGISTRY -- nothing else in the pipeline changes.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from typing import Callable
 
 
 @dataclass
@@ -44,4 +45,6 @@ class AggregatorMeta:
     focus_area: str
     render: bool = False
     wait_selector: str | None = None
-
+    # Optional custom fetcher for APIs such as Bing Web Search or Google
+    # Custom Search. It returns the payload passed to the parser.
+    fetch_fn: Callable[[], str] | None = None

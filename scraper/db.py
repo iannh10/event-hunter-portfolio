@@ -3,10 +3,13 @@ Database layer for the conference scraper.
 SQLite is the source of truth. The xlsx export (export_xlsx.py) reads from this.
 """
 import sqlite3
+import os
+import shutil
 from pathlib import Path
 from datetime import datetime, timezone
 
-DB_PATH = Path(__file__).parent / "db" / "conferences.db"
+DEFAULT_DB_PATH = Path(__file__).parent / "db" / "conferences.db"
+DB_PATH = Path(os.getenv("EVENT_HUNTER_DB_PATH", str(DEFAULT_DB_PATH))).expanduser()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -87,6 +90,9 @@ def get_conn():
 
 
 def init_db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if DB_PATH != DEFAULT_DB_PATH and not DB_PATH.exists() and DEFAULT_DB_PATH.exists():
+        shutil.copy2(DEFAULT_DB_PATH, DB_PATH)
     conn = get_conn()
     conn.executescript(SCHEMA)
     # The region field was added after the first database build.  Keep the

@@ -38,6 +38,28 @@ python3 scraper/run.py --with-aggregators
 python3 scraper/export_xlsx.py "Event Hunter.xlsx"
 ```
 
+The optional discovery pass uses Bing Web Search or Google Custom Search; it
+no longer reads the hard-coded Wikipedia conference list. Configure one
+provider before running it:
+
+```bash
+# Bing (preferred when both are configured)
+export BING_SEARCH_API_KEY="..."
+export EVENT_SEARCH_PROVIDER=bing
+
+# Or Google Custom Search JSON API
+export GOOGLE_SEARCH_API_KEY="..."
+export GOOGLE_CSE_ID="..."
+export EVENT_SEARCH_PROVIDER=google
+```
+
+Discovery adds negative Autodesk terms to each query and rejects any result or
+verified event page containing Autodesk or Autodesk-product references. Search
+results are still candidates with TBD metadata; they must be reviewed and
+given an official speaker or exhibitor source before they become fully tracked.
+Page verification can be disabled for local parser tests with
+`EVENT_SEARCH_VERIFY_PAGES=0`, but it is enabled by default.
+
 The original root-level commands remain supported:
 
 ```bash
@@ -57,12 +79,23 @@ HTTPS and authentication before it is connected to Claude web.
 ## Deploy on Render
 
 Create a Render **Web Service** from this repository. `render.yaml` supplies
-the build command, start command, and `/api/health` check. Render provides the
-`PORT` environment variable; `api_server.py` binds to it automatically.
+the build command, start command, `/api/health` check, persistent database
+disk, and a 15-minute Cron Job. Render provides the `PORT` environment
+variable; `api_server.py` binds to it automatically.
 
-The free Render filesystem is ephemeral. For production use, move the SQLite
-database to persistent storage or a hosted database so a restart does not
-discard newly scraped records.
+The Cron Job runs on `*/15 * * * *` in UTC. It calls the web service's
+authenticated `/api/scheduled-scrape` endpoint, so the scraper and dashboard
+use the same SQLite database. The schedule intentionally excludes the optional broad
+discovery pass; enable that separately only after a supported search provider
+is configured.
+
+The web service needs a paid instance because its persistent disk is required,
+and Render Cron Jobs have a minimum monthly charge. Render Cron Jobs cannot
+access a persistent disk directly, which is why this project uses the small
+`scheduled_scrape.py` HTTP trigger.
+
+Render's Blueprint creates `EVENT_HUNTER_SCHEDULE_TOKEN` automatically. Do not
+replace it with a value committed to `render.yaml`.
 
 ## Deploy the dashboard on Vercel
 

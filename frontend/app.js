@@ -79,6 +79,7 @@ function renderEvents() {
   const pageEvents = visible.slice(pageStart, pageStart + eventPageSize);
   $("#result-count").textContent = `${visible.length} result${visible.length === 1 ? "" : "s"}`;
   $("#heading-count").textContent = `${visible.length} result${visible.length === 1 ? "" : "s"}`;
+  $("#events-nav-count").textContent = visible.length;
   $("#events-page").textContent = visible.length ? `${pageStart + 1}–${Math.min(pageStart + eventPageSize, visible.length)} of ${visible.length}` : "0 of 0";
   $("#events-prev").disabled = state.eventPage === 0;
   $("#events-next").disabled = state.eventPage >= pageCount - 1;

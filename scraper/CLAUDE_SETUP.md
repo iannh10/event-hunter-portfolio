@@ -22,5 +22,10 @@ Claude Code will ask you to approve the project MCP server. The bridge exposes:
 - opt-in aggregator discovery
 - workbook export
 
+Before asking Claude Code to run discovery, configure `BING_SEARCH_API_KEY`
+or `GOOGLE_SEARCH_API_KEY` plus `GOOGLE_CSE_ID`. Discovery uses search results
+only as candidates and applies the strict Autodesk exclusion/page-verification
+filter before writing event stubs.
+
 MCP does not schedule the scraper. Keep the independent macOS `launchd` job for
 `python3 run.py --loop --interval 900` if you want background 15-minute runs.

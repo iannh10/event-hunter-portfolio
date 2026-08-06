@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import hmac
 from datetime import datetime, timedelta, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,6 +23,10 @@ FRONTEND_ROOT = Path(
 # checkout.
 SCRAPER_ROOT = Path(
     os.getenv("EVENT_HUNTER_SCRAPER_ROOT", str(PROJECT_ROOT / "scraper"))
+).expanduser().resolve()
+SCHEDULE_TOKEN = os.getenv("EVENT_HUNTER_SCHEDULE_TOKEN", "").strip()
+EXPORT_PATH = Path(
+    os.getenv("EVENT_HUNTER_EXPORT_PATH", str(SCRAPER_ROOT / "Event Hunter.xlsx"))
 ).expanduser().resolve()
 sys.path.insert(0, str(SCRAPER_ROOT))
 
@@ -168,8 +173,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
-        if parsed.path not in ("/api/scrape", "/api/discover"):
+        if parsed.path not in ("/api/scrape", "/api/discover", "/api/scheduled-scrape"):
             send_json(self, {"error": "Not found"}, 404)
+            return
+
+        if parsed.path == "/api/scheduled-scrape" and (
+            not SCHEDULE_TOKEN
+            or not hmac.compare_digest(
+                self.headers.get("X-Event-Hunter-Token", ""), SCHEDULE_TOKEN
+            )
+        ):
+            send_json(self, {"error": "Unauthorized"}, 401)
             return
 
         length = int(self.headers.get("Content-Length", "0"))
@@ -184,7 +198,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 import run
 
                 summary = run.run_once(with_aggregators=bool(body.get("includeDiscovery", True)))
-                export_xlsx.export(str(SCRAPER_ROOT / "Event Hunter.xlsx"))
+                export_xlsx.export(str(EXPORT_PATH))
                 result = {"summary": summary}
             send_json(self, {"ok": True, **result})
         except Exception as exc:  # surface scraper failures to the dashboard
