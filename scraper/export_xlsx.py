@@ -56,6 +56,9 @@ def autosize(ws, widths):
 
 
 def parse_date(date_str):
+    """Return the first concrete event date, or None when it is unparseable."""
+    if not date_str:
+        return None
     try:
         match = re.search(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})?.*?(20\d\d)', date_str, re.IGNORECASE)
         if match:
@@ -71,7 +74,7 @@ def parse_date(date_str):
             return datetime.strptime(f'{month} 1 {year}', '%b %d %Y')
     except Exception:
         pass
-    return datetime.max
+    return None
 
 def export(output_path: str):
     db.init_db()
@@ -100,7 +103,7 @@ def export(output_path: str):
     events_data = [dict(r) for r in conn.execute("SELECT * FROM events")]
     events_data = [
         e for e in events_data
-        if parse_date(e["dates"]) >= today  # keep future + TBD (datetime.max)
+        if parse_date(e["dates"]) is not None and parse_date(e["dates"]) >= today
     ]
     events_data.sort(key=lambda x: parse_date(x["dates"]))
 
@@ -209,7 +212,7 @@ def export(output_path: str):
     ws3["A1"] = "Event Hunter — Change Log (most recent first)"
     ws3["A1"].font = title_font
     ws3.merge_cells("A2:D2")
-    ws3["A2"] = "Append-only audit trail. Most recent 500 entries. Types: speaker_added, speaker_removed, fetch_error, event_field_changed."
+    ws3["A2"] = "Append-only audit trail. Most recent 500 entries. Types include speaker changes, fetch errors, event changes, and event_removed_cleanup."
     ws3["A2"].font = subtitle_font
 
     headers3 = ["Occurred at", "Event", "Change type", "Detail"]

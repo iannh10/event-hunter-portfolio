@@ -238,11 +238,11 @@ function resetResearchRun(query) {
   document.querySelectorAll(".run-step").forEach((step) => { step.classList.remove("active", "complete"); step.querySelector(".step-state").textContent = "Waiting"; });
 }
 function startDemoResearch() {
-  const query = $("#brief-input").value.trim() || "Find relevant marketing events in the US with active speaker lineups";
+  const query = $("#brief-input").value.trim() || "Refresh tracked event pages and speaker lineups";
   resetResearchRun(query);
   $("#run-backdrop").hidden = false;
   const steps = Array.from(document.querySelectorAll(".run-step"));
-  const stepNames = ["Checking event sources...", "Reading event pages...", "Enriching speaker data...", "Organizing verified results..."];
+  const stepNames = ["Checking tracked event sources...", "Reading event pages...", "Refreshing speaker data...", "Organizing verified results..."];
   steps.forEach((step, index) => {
     runTimers.push(setTimeout(() => {
       if (index > 0) { steps[index - 1].classList.remove("active"); steps[index - 1].classList.add("complete"); steps[index - 1].querySelector(".step-state").textContent = "Done"; }
@@ -261,14 +261,14 @@ function startDemoResearch() {
 }
 async function startResearch() {
   if (!liveApiAvailable) { startDemoResearch(); return; }
-  const query = $("#brief-input").value.trim() || "Find relevant marketing events in the US with active speaker lineups";
+  const query = $("#brief-input").value.trim() || "Refresh tracked event pages and speaker lineups";
   resetResearchRun(query);
   $("#run-backdrop").hidden = false;
   const steps = Array.from(document.querySelectorAll(".run-step"));
   steps[0].classList.add("active"); steps[0].querySelector(".step-state").textContent = "Running";
-  $("#run-footer-status").textContent = "Running the live scraper and discovery pass...";
+  $("#run-footer-status").textContent = "Running the live tracked-event scraper...";
   try {
-    const response = await fetch("/api/scrape", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, range: state.range, includeDiscovery: true }) });
+    const response = await fetch("/api/scrape", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ range: state.range }) });
     const payload = await response.json();
     if (!response.ok || !payload.ok) throw new Error(payload.error || "Live scrape failed");
     steps.forEach((step) => { step.classList.remove("active"); step.classList.add("complete"); step.querySelector(".step-state").textContent = "Done"; });

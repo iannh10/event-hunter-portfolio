@@ -10,6 +10,7 @@ frontend/                           dashboard UI for Vercel
 api_server.py                       dashboard + scraper API
 remote_mcp_server.py                Streamable HTTP MCP bridge
 scraper/                            bundled scraper and SQLite data layer
+config/discovery.yml                known directory/index sources
 adapters/, run.py, db.py            original scraper compatibility files
 render.yaml                         Render web-service configuration
 ```
@@ -34,31 +35,17 @@ Open <http://127.0.0.1:4174>. The API is available at `/api/health`,
 To run a scrape directly:
 
 ```bash
-python3 scraper/run.py --with-aggregators
+python3 scraper/run.py
 python3 scraper/export_xlsx.py "Event Hunter.xlsx"
 ```
 
-The optional discovery pass uses Bing Web Search or Google Custom Search; it
-no longer reads the hard-coded Wikipedia conference list. Configure one
-provider before running it:
-
-```bash
-# Bing (preferred when both are configured)
-export BING_SEARCH_API_KEY="..."
-export EVENT_SEARCH_PROVIDER=bing
-
-# Or Google Custom Search JSON API
-export GOOGLE_SEARCH_API_KEY="..."
-export GOOGLE_CSE_ID="..."
-export EVENT_SEARCH_PROVIDER=google
-```
-
-Discovery adds negative Autodesk terms to each query and rejects any result or
-verified event page containing Autodesk or Autodesk-product references. Search
-results are still candidates with TBD metadata; they must be reviewed and
-given an official speaker or exhibitor source before they become fully tracked.
-Page verification can be disabled for local parser tests with
-`EVENT_SEARCH_VERIFY_PAGES=0`, but it is enabled by default.
+Routine scraper refreshes only update conferences already registered in the
+project. Directory discovery is on demand through the Claude MCP tool
+`discover_conferences()` and fetches the known directory/index URLs in
+`config/discovery.yml`. It does not use Google, Bing, or any other search
+engine API. Candidates must have a real upcoming date, a determinable U.S.
+location, and a marketing/retail/CPG/martech relevance signal before they are
+stored.
 
 The original root-level commands remain supported:
 
@@ -67,14 +54,24 @@ python3 run.py
 python3 export_xlsx.py
 ```
 
+Database cleanup is dry-run by default. Applying it requires an explicit backup:
+
+```bash
+python3 cleanup_db.py --db scraper/db/conferences.db
+python3 cleanup_db.py --db scraper/db/conferences.db \
+  --apply --backup /path/to/conferences.before-cleanup.db
+```
+
 To run the remote MCP bridge locally:
 
 ```bash
 MCP_PORT=8787 python3 remote_mcp_server.py
 ```
 
-The bridge is intentionally local-only by default. A public deployment needs
-HTTPS and authentication before it is connected to Claude web.
+The bridge is intentionally local-only by default. Claude Code can use it via
+`.mcp.json`. Claude web requires a separately deployed remote MCP endpoint with
+HTTPS and authentication; `remote_mcp_server.py` is only a local testing
+entrypoint and should not be exposed publicly as-is.
 
 ## Deploy on Render
 
@@ -85,9 +82,8 @@ variable; `api_server.py` binds to it automatically.
 
 The Cron Job runs on `*/15 * * * *` in UTC. It calls the web service's
 authenticated `/api/scheduled-scrape` endpoint, so the scraper and dashboard
-use the same SQLite database. The schedule intentionally excludes the optional broad
-discovery pass; enable that separately only after a supported search provider
-is configured.
+use the same SQLite database. It refreshes tracked sources only; it never runs
+directory discovery.
 
 The web service needs a paid instance because its persistent disk is required,
 and Render Cron Jobs have a minimum monthly charge. Render Cron Jobs cannot

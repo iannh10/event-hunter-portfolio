@@ -137,12 +137,12 @@ If you find a directory or calendar site (like an industry event list), you can 
 1. **Create aggregator adapter** using `AggregatorMeta`:
    ```python
    from .base import AggregatorMeta, EventMeta
-   AGGREGATOR = AggregatorMeta(
+    AGGREGATOR = AggregatorMeta(
        aggregator_id="<slug>",
        name="<Calendar Name>",
-       source_url="<URL>",
        focus_area="<Vertical>",
-   )
+       source_urls=("<URL 1>", "<URL 2>"),
+    )
    def scrape_events(html: str) -> list[EventMeta]:
        # ... parse calendar and return list of EventMeta
    ```
@@ -150,13 +150,18 @@ If you find a directory or calendar site (like an industry event list), you can 
 
 ### Phase 4: Monitor & Report
 
-When running in `--loop` mode, the scraper automatically:
-- Scrapes Aggregators to discover and log brand-new events
+When running in `--loop` mode, the scraper refreshes registered event sources:
 - Detects speaker lineup changes via content hashing
 - Logs additions/removals in the `change_log` table
 - Exports updated Excel snapshots after each cycle with two automatic behaviors:
   - **Past events are filtered out** — events whose dates have already passed are excluded from the Events Calendar tab automatically
   - **Remaining events are sorted chronologically** — upcoming events appear at the top, TBD events at the bottom
+
+Directory discovery is an on-demand MCP action. Claude should call
+`discover_conferences()` when the user requests new events. It fetches only the
+known directory URLs in `config/discovery.yml`; it does not use a search engine
+API. Candidates remain unconfirmed until an official event source is reviewed
+and onboarded.
 
 Report findings with focus on:
 - **New speaker announcements** — especially Autodesk customers, partners, or competitors

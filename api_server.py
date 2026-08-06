@@ -77,7 +77,7 @@ def in_range(event: dict, range_key: str) -> bool:
 def is_current_or_future(event: dict) -> bool:
     start = parse_start_date(event.get("dates"))
     if not start:
-        return True  # Keep TBD dates, matching the Excel export behavior.
+        return False
     return start.date() >= datetime.now(timezone.utc).date()
 
 
@@ -197,7 +197,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 import export_xlsx
                 import run
 
-                summary = run.run_once(with_aggregators=bool(body.get("includeDiscovery", True)))
+                summary = run.run_once()
                 export_xlsx.export(str(EXPORT_PATH))
                 result = {"summary": summary}
             send_json(self, {"ok": True, **result})

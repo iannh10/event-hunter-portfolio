@@ -43,10 +43,11 @@ def empty_speaker(name: str) -> dict:
 class AggregatorMeta:
     aggregator_id: str
     name: str
-    source_url: str
     focus_area: str
+    source_urls: tuple[str, ...] = ()
+    # Kept for adapters written against the original single-source contract.
+    source_url: str = ""
     render: bool = False
     wait_selector: str | None = None
-    # Optional custom fetcher for APIs such as Bing Web Search or Google
-    # Custom Search. It returns the payload passed to the parser.
+    # Optional custom fetcher for non-HTTP directory sources.
     fetch_fn: Callable[[], str] | None = None

@@ -1,0 +1,9 @@
+aggregators:
+  - aggregator_id: marketing_conf_directory
+    name: Marketing, Retail, CPG, and Martech Directories
+    focus_area: U.S. Marketing, Retail, CPG, Commerce, and Martech
+    source_urls:
+      - https://10times.com/usa/marketing
+      - https://10times.com/usa/retail
+      - https://10times.com/usa/consumer-goods
+      - https://www.eventseye.com/fairs/c0_trade-shows-usa.html

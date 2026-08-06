@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """MCP bridge for the U.S. Marketing Event Hunter.
 
-The scraper remains responsible for scheduled collection. This module gives
-Claude Code (or another MCP client) a small interface for reviewing the
-database, running a single discovery/refresh pass, and exporting the workbook.
+This module gives Claude Code (or another MCP client) a small interface for
+reviewing the database, refreshing tracked events, running an explicitly
+requested search, and exporting the workbook.
 
 The MCP dependency is imported only when the server is started. That keeps the
 database-facing functions importable and testable before the optional SDK is
@@ -110,7 +110,7 @@ def database_status() -> str:
 
 
 def discover_new_events() -> str:
-    """Run the opt-in aggregator pass and report newly added events."""
+    """Fetch configured directory pages and report new event candidates."""
     import db
 
     db.init_db()
@@ -130,11 +130,11 @@ def discover_new_events() -> str:
     })
 
 
-def refresh_scraper(with_aggregators: bool = False) -> str:
-    """Run one speaker/exhibitor scrape cycle and return its summary."""
+def refresh_scraper() -> str:
+    """Refresh tracked speaker/exhibitor pages without web discovery."""
     import run
 
-    return _json({"summary": run.run_once(with_aggregators=bool(with_aggregators))})
+    return _json({"summary": run.run_once()})
 
 
 def export_workbook(output_path: str | None = None) -> str:
@@ -197,13 +197,18 @@ def create_server():
 
     @server.tool()
     def discover_conferences() -> str:
-        """Run the opt-in aggregator discovery pass and report additions."""
+        """Fetch configured marketing/retail/CPG directories on demand.
+
+        This tool never runs from the scheduled refresh. It fetches only the
+        known source URLs in config/discovery.yml, rejects academic and
+        incomplete/non-U.S. candidates, and stores verified upcoming events.
+        """
         return discover_new_events()
 
     @server.tool()
-    def refresh_event_data(with_aggregators: bool = False) -> str:
-        """Run one speaker/exhibitor scrape cycle and return its summary."""
-        return refresh_scraper(with_aggregators)
+    def refresh_event_data() -> str:
+        """Refresh tracked speaker and exhibitor pages without discovery."""
+        return refresh_scraper()
 
     @server.tool()
     def export_event_workbook(output_path: str | None = None) -> str:
