@@ -9,7 +9,7 @@ from . import martech_conf
 from . import groceryshop
 from . import money2020
 from . import stubs
-from . import confs_tech_aggregator
+from . import web_search_aggregator
 from . import cosmopack
 from . import cpg_supply_chain
 
@@ -30,5 +30,5 @@ REGISTRY = [
 
 # Aggregator registry: (AggregatorMeta, scrape_events_function)
 AGGREGATOR_REGISTRY = [
-    (confs_tech_aggregator.AGGREGATOR, confs_tech_aggregator.scrape_events),
+    (web_search_aggregator.AGGREGATOR, web_search_aggregator.scrape_events),
 ]

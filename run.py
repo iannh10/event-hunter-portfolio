@@ -46,33 +46,49 @@ DEFAULT_INTERVAL_SECONDS = 3600  # 1 hour
 
 def run_aggregators():
     """Scrapes aggregator sites to discover new events and add them as stubs."""
+    db.init_db()
     conn = db.get_conn()
+    summary = {
+        "checked": 0,
+        "fetched": 0,
+        "errors": 0,
+        "candidates": 0,
+        "new": 0,
+        "refreshed": 0,
+    }
 
     logger.info("=== Running Aggregators ===")
     for agg_meta, scrape_fn in AGGREGATOR_REGISTRY:
+        summary["checked"] += 1
         logger.info(f"Checking aggregator: {agg_meta.name}")
-        
-        domain = urlparse(agg_meta.source_url).netloc
-        fetcher.polite_delay(domain)
 
         try:
-            html = fetcher.fetch(
-                agg_meta.source_url,
-                render=agg_meta.render,
-                wait_selector=agg_meta.wait_selector,
-            )
-        except fetcher.FetchError as e:
+            if agg_meta.fetch_fn:
+                payload = agg_meta.fetch_fn()
+            else:
+                domain = urlparse(agg_meta.source_url).netloc
+                fetcher.polite_delay(domain)
+                payload = fetcher.fetch(
+                    agg_meta.source_url,
+                    render=agg_meta.render,
+                    wait_selector=agg_meta.wait_selector,
+                )
+            summary["fetched"] += 1
+        except Exception as e:
             logger.error(f"[{agg_meta.aggregator_id}] fetch failed: {e}")
+            summary["errors"] += 1
             continue
 
         try:
-            new_events = scrape_fn(html)
+            new_events = scrape_fn(payload)
         except Exception as e:
             logger.error(f"[{agg_meta.aggregator_id}] parse failed: {e}")
+            summary["errors"] += 1
             continue
 
         # Upsert the discovered events
-        added_count = 0
+        new_count = 0
+        refreshed_count = 0
         for event_meta in new_events:
             event_dict = {
                 "event_id": event_meta.event_id,
@@ -86,24 +102,41 @@ def run_aggregators():
                 "event_url": event_meta.event_url,
                 "notes": event_meta.notes,
             }
+            existing = conn.execute(
+                "SELECT 1 FROM events WHERE event_id = ?",
+                (event_meta.event_id,),
+            ).fetchone()
             db.upsert_event(conn, event_dict)
-            added_count += 1
-            
+            if existing is None:
+                new_count += 1
+            else:
+                refreshed_count += 1
+
+        summary["candidates"] += len(new_events)
+        summary["new"] += new_count
+        summary["refreshed"] += refreshed_count
         conn.commit()
-        logger.info(f"[{agg_meta.aggregator_id}] Discovered and logged {added_count} events.")
+        logger.info(
+            f"[{agg_meta.aggregator_id}] Candidates: {len(new_events)}, "
+            f"new: {new_count}, refreshed: {refreshed_count}."
+        )
 
     conn.close()
     logger.info("=== Aggregators Complete ===")
+    return summary
 
 
 def run_once(with_aggregators: bool = False):
+    aggregator_summary = None
     if with_aggregators:
-        run_aggregators()
+        aggregator_summary = run_aggregators()
 
     db.init_db()
     conn = db.get_conn()
 
     summary = {"checked": 0, "changed": 0, "errors": 0, "skipped_no_url": 0}
+    if aggregator_summary is not None:
+        summary["aggregator"] = aggregator_summary
 
     for event_meta, scrape_fn in REGISTRY:
         summary["checked"] += 1

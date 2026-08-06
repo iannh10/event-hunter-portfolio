@@ -13,14 +13,19 @@ installed.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any, Iterable
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-DB_PATH = PROJECT_ROOT / "db" / "conferences.db"
-DEFAULT_EXPORT_PATH = PROJECT_ROOT / "Event Hunter.xlsx"
+DB_PATH = Path(
+    os.getenv("EVENT_HUNTER_DB_PATH", str(PROJECT_ROOT / "db" / "conferences.db"))
+).expanduser()
+DEFAULT_EXPORT_PATH = Path(
+    os.getenv("EVENT_HUNTER_EXPORT_PATH", str(PROJECT_ROOT / "Event Hunter.xlsx"))
+).expanduser()
 _TABLES = {"events", "speakers", "exhibitors", "change_log"}
 
 
@@ -115,10 +120,14 @@ def discover_new_events() -> str:
     }
     import run
 
-    run.run_aggregators()
+    discovery_summary = run.run_aggregators()
     after = json.loads(list_events(5000, active_only=False))["events"]
     added = [event for event in after if event.get("event_id") not in before]
-    return _json({"added": added, "count": len(added)})
+    return _json({
+        "added": added,
+        "count": len(added),
+        "summary": discovery_summary,
+    })
 
 
 def refresh_scraper(with_aggregators: bool = False) -> str:

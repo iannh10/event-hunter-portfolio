@@ -2,9 +2,43 @@ services:
   - type: web
     name: event-hunter
     runtime: python
+    plan: starter
     buildCommand: pip install -r requirements.txt && playwright install --with-deps chromium
     startCommand: python3 api_server.py
     healthCheckPath: /api/health
+    disk:
+      name: event-hunter-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.8"
+      - key: EVENT_HUNTER_DB_PATH
+        value: /var/data/conferences.db
+      - key: EVENT_HUNTER_EXPORT_PATH
+        value: /var/data/Event Hunter.xlsx
+      - key: EVENT_HUNTER_SCHEDULE_TOKEN
+        generateValue: true
+
+  # Render Cron Jobs cannot share the web service's persistent disk. This job
+  # calls the web API, which runs the scraper against the dashboard database.
+  - type: cron
+    name: event-hunter-scraper
+    runtime: python
+    plan: starter
+    schedule: "*/15 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 scheduled_scrape.py
+    envVars:
+      - key: EVENT_HUNTER_API_URL
+        fromService:
+          type: web
+          name: event-hunter
+          property: hostport
+      - key: EVENT_HUNTER_SCHEDULE_TOKEN
+        fromService:
+          type: web
+          name: event-hunter
+          envVarKey: EVENT_HUNTER_SCHEDULE_TOKEN
+      - key: EVENT_HUNTER_INCLUDE_DISCOVERY
+        value: "false"

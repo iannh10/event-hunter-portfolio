@@ -35,11 +35,28 @@ python3 cleanup_db.py
 python3 -m unittest discover -s tests -v
 ```
 
-Run aggregator discovery explicitly when researching new events:
+Run search-based aggregator discovery explicitly when researching new events.
+It uses Bing Web Search or Google Custom Search and requires one provider's
+credentials:
 
 ```bash
+# Bing
+export BING_SEARCH_API_KEY="..."
+export EVENT_SEARCH_PROVIDER=bing
+
+# Or Google Custom Search JSON API
+export GOOGLE_SEARCH_API_KEY="..."
+export GOOGLE_CSE_ID="..."
+export EVENT_SEARCH_PROVIDER=google
+
 python3 run.py --with-aggregators
 ```
+
+The discovery adapter adds negative Autodesk terms to each query and rejects
+results whose metadata or verified event page mentions Autodesk or Autodesk
+products. It is intentionally conservative and stores only unconfirmed event
+stubs with TBD dates/location until an official source is reviewed. Set
+`EVENT_SEARCH_VERIFY_PAGES=0` only for offline parser tests.
 
 For recurring monitoring:
 
@@ -64,9 +81,11 @@ using it. The bridge exposes database status, events, discovery candidates,
 speakers, exhibitors, recent changes, one-shot refreshes, aggregator discovery,
 and workbook export.
 
-MCP does not replace scheduling. Use macOS `launchd` or another scheduler to
-run `python3 run.py --loop --interval 900` independently; Claude can then
-review the resulting database and change log through the MCP tools.
+MCP does not replace scheduling. For Render, the root `render.yaml` provisions
+a 15-minute Cron Job that calls the authenticated dashboard API, keeping the
+web service and scraper on the same persistent SQLite database. Locally, use
+macOS `launchd` or another scheduler to run `python3 run.py --loop --interval
+900` independently.
 
 The database at `db/conferences.db` is the source of truth. The generated
 workbook is a disposable review and outreach view.
