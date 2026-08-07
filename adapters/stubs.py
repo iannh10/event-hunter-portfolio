@@ -3,14 +3,20 @@ Stub adapters for events where, as of this build, no public speaker list
 existed yet (status: Unconfirmed/Partial) or the site wasn't deeply
 inspected for DOM structure. These still track event metadata and will
 get checked on each run (so lineup_status changes get logged even before
-speaker scraping is built), but scrape() intentionally returns []
-rather than guessing at selectors with zero research backing.
+speaker scraping is built), but the generic scrape() intentionally returns
+[] rather than guessing at selectors with zero research backing. Unbound is
+the exception: its public card markup has been inspected and uses the
+dedicated scrape_unbound() parser below.
 
 When a site moves from Unconfirmed -> Confirmed (i.e. it actually
 publishes a speaker page), build out a real scrape() following the
 pattern in cmworld.py / martech_conf.py, and remove it from this file.
 """
-from .base import EventMeta
+from urllib.parse import urljoin
+
+from bs4 import BeautifulSoup
+
+from .base import EventMeta, empty_speaker
 
 UNBOUND_2026 = EventMeta(
     event_id="unbound_2026",
@@ -24,6 +30,7 @@ UNBOUND_2026 = EventMeta(
     event_url="https://unbound.hubspot.com/",
     notes="Marquee keynotes public (Tom Brady, Cynthia Erivo, Mel Robbins); full breakout/practitioner list pending.",
     render=True,
+    region="US",
 )
 
 # GROCERYSHOP_2026 — graduated to adapters/groceryshop.py (real scraper built)
@@ -94,7 +101,6 @@ EVENTS = [
     FORRESTER_EMEA_2026,
     MARKETINGPROFS_B2B_FORUM_2026,
     # MONEY2020_USA_2026 — see adapters/money2020.py
-    DIGIMARCON_US_2026,
 ]
 
 
@@ -102,3 +108,49 @@ def scrape(html: str) -> list[dict]:
     # Intentionally a no-op: no verified speaker page structure yet.
     # See module docstring.
     return []
+
+
+def scrape_unbound(html: str) -> list[dict]:
+    """Parse the public Unbound speaker cards.
+
+    The page currently renders cards as ``div.speakers-grid-card``.  The
+    metadata paragraph uses ``Title @ Company`` when a company is present;
+    title-only cards are retained with a blank company rather than guessing.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    speakers = []
+    seen = set()
+
+    cards = soup.select("div.speakers-grid-card, [class*='speakers-grid-card']")
+    for card in cards:
+        name_link = card.select_one("a.speaker-name, a[class*='speaker-name']")
+        if not name_link:
+            continue
+        name = " ".join(name_link.get_text(" ", strip=True).split())
+        if not name:
+            continue
+
+        metadata = card.select_one("p")
+        raw_metadata = metadata.get_text(" ", strip=True) if metadata else ""
+        title, company = raw_metadata, None
+        if " @ " in raw_metadata:
+            title, company = raw_metadata.split(" @ ", 1)
+
+        profile_url = name_link.get("href")
+        if profile_url:
+            profile_url = urljoin(UNBOUND_2026.event_url, profile_url)
+
+        key = (name.casefold(), profile_url or "")
+        if key in seen:
+            continue
+        seen.add(key)
+
+        speaker = empty_speaker(name)
+        speaker.update({
+            "title": title.strip() or None,
+            "company": company.strip() if company else None,
+            "profile_url": profile_url,
+        })
+        speakers.append(speaker)
+
+    return speakers

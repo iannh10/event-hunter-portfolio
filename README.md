@@ -1,109 +1,104 @@
-# Event Hunter
+# U.S. Marketing Event Hunter
 
-Portable event dashboard and scraper. The frontend, API, MCP bridge, scraper
-adapters, SQLite data layer, and Render configuration live in this project.
+This project discovers and tracks upcoming U.S. marketing, retail, CPG,
+commerce, and martech events. SQLite is the source of truth; the workbook and
+HTML dashboard are generated views.
+
+## Setup
+
+```bash
+git clone <repo>
+cd <repo>
+pip3 install -r requirements.txt
+playwright install chromium
+python3 run.py
+python3 generate_dashboard.py
+```
+
+The last command prints the absolute path to `dashboard.html`. Open that file
+in a browser. It is a self-contained, read-only snapshot that uses inline CSS
+and data embedded in the file, with no background service or external asset
+dependency.
+
+The earlier EventScout visual UI is also retained as a static, API-free preview
+in `index.html` and `frontend/`. It preserves the search, shortlist, calendar,
+theme, and event-detail interactions. Use `dashboard.html` when you need the
+current SQLite-backed event snapshot.
+
+## Normal use
+
+```bash
+python3 run.py                 # refresh registered event pages and export
+python3 generate_dashboard.py  # regenerate the read-only dashboard
+python3 export_xlsx.py         # regenerate the workbook explicitly
+python3 cleanup_db.py          # audit invalid rows; dry-run by default
+python3 -m unittest discover -s scraper/tests -v
+```
+
+Routine refreshes do not discover new conferences. In Claude Code, use the
+project MCP tool `discover_conferences()` when you want an on-demand discovery
+pass. It fetches only the known directory/index URLs in
+`config/discovery.yml`; it does not use Google, Bing, or another search-engine
+API. Candidates with academic signals, missing dates, missing locations,
+past dates, or non-U.S. locations are rejected and logged.
+
+## Claude Code
+
+Create the local MCP configuration from the portable example:
+
+```bash
+cp .mcp.json.example .mcp.json
+claude mcp list
+claude
+```
+
+Approve the project MCP server when Claude Code asks. Available operations
+include database status, event/speaker/exhibitor reads, tracked-event refresh,
+on-demand conference discovery, workbook export, and `open_dashboard()`.
+`open_dashboard()` regenerates the HTML snapshot and opens it in the default
+browser.
+
+`refresh_event_data()` and `discover_conferences()` also regenerate both
+`Event Hunter.xlsx` and `dashboard.html`. Their responses include the output
+paths. The dashboard displays the actual Events Calendar, Speaker Leads, and
+Exhibitor Leads counts from that same SQLite export state.
+
+Typical Claude Code prompts:
+
+```text
+Refresh the tracked event data, export the workbook, and open the dashboard.
+Discover new conferences, export the workbook, and open the dashboard.
+Open the dashboard.
+```
+
+The MCP bridge does not schedule scraping. For recurring refreshes, use an
+operating-system scheduler or run `python3 run.py --loop --interval 900`.
+
+## Getting updates
+
+```bash
+git pull
+pip3 install -r requirements.txt
+playwright install chromium
+python3 run.py
+python3 generate_dashboard.py
+```
+
+Git synchronizes code and configuration, not the local SQLite database or
+generated workbook. Each machine creates its own database with `db.init_db()`
+when `run.py` or `generate_dashboard.py` starts.
 
 ## Project layout
 
-```text
-frontend/                           dashboard UI for Vercel
-api_server.py                       dashboard + scraper API
-remote_mcp_server.py                Streamable HTTP MCP bridge
-scraper/                            bundled scraper and SQLite data layer
-config/discovery.yml                known directory/index sources
-adapters/, run.py, db.py            original scraper compatibility files
-render.yaml                         Render web-service configuration
-```
+- `adapters/` — event, speaker, exhibitor, and directory parsers
+- `config/discovery.yml` — editable directory/index source list
+- `db.py` — SQLite schema and reconciliation
+- `run.py` — scraper orchestration
+- `generate_dashboard.py` — self-contained read-only dashboard generator
+- `export_xlsx.py` — workbook generation
+- `cleanup_db.py` — dry-run-first cleanup for invalid event rows
+- `scraper/mcp_server.py` — Claude Code MCP bridge
+- `scraper/tests/` — parser, database, export, and runner tests
 
-The original scraper remains available at the repository root for existing
-cron, Claude Code, and N8N workflows. The dashboard uses the frontend in
-`frontend/` and the portable scraper copy in `scraper/` by default. The
-scraper can be pointed at another checkout with
-`EVENT_HUNTER_SCRAPER_ROOT`.
-
-## Run locally
-
-```bash
-python3 -m pip install -r requirements.txt
-playwright install chromium
-python3 api_server.py
-```
-
-Open <http://127.0.0.1:4174>. The API is available at `/api/health`,
-`/api/events`, and `/api/scrape`.
-
-To run a scrape directly:
-
-```bash
-python3 scraper/run.py
-python3 scraper/export_xlsx.py "Event Hunter.xlsx"
-```
-
-Routine scraper refreshes only update conferences already registered in the
-project. Directory discovery is on demand through the Claude MCP tool
-`discover_conferences()` and fetches the known directory/index URLs in
-`config/discovery.yml`. It does not use Google, Bing, or any other search
-engine API. Candidates must have a real upcoming date, a determinable U.S.
-location, and a marketing/retail/CPG/martech relevance signal before they are
-stored.
-
-The original root-level commands remain supported:
-
-```bash
-python3 run.py
-python3 export_xlsx.py
-```
-
-Database cleanup is dry-run by default. Applying it requires an explicit backup:
-
-```bash
-python3 cleanup_db.py --db scraper/db/conferences.db
-python3 cleanup_db.py --db scraper/db/conferences.db \
-  --apply --backup /path/to/conferences.before-cleanup.db
-```
-
-To run the remote MCP bridge locally:
-
-```bash
-MCP_PORT=8787 python3 remote_mcp_server.py
-```
-
-The bridge is intentionally local-only by default. Claude Code can use it via
-`.mcp.json`. Claude web requires a separately deployed remote MCP endpoint with
-HTTPS and authentication; `remote_mcp_server.py` is only a local testing
-entrypoint and should not be exposed publicly as-is.
-
-## Deploy on Render
-
-Create a Render **Web Service** from this repository. `render.yaml` supplies
-the build command, start command, `/api/health` check, persistent database
-disk, and a 15-minute Cron Job. Render provides the `PORT` environment
-variable; `api_server.py` binds to it automatically.
-
-The Cron Job runs on `*/15 * * * *` in UTC. It calls the web service's
-authenticated `/api/scheduled-scrape` endpoint, so the scraper and dashboard
-use the same SQLite database. It refreshes tracked sources only; it never runs
-directory discovery.
-
-The web service needs a paid instance because its persistent disk is required,
-and Render Cron Jobs have a minimum monthly charge. Render Cron Jobs cannot
-access a persistent disk directly, which is why this project uses the small
-`scheduled_scrape.py` HTTP trigger.
-
-Render's Blueprint creates `EVENT_HUNTER_SCHEDULE_TOKEN` automatically. Do not
-replace it with a value committed to `render.yaml`.
-
-## Deploy the dashboard on Vercel
-
-Import this GitHub repository into Vercel and set **Root Directory** to
-`frontend`. Leave the framework, build command, and output directory at their
-static-site defaults. This keeps Vercel focused on the HTML/CSS/JavaScript
-dashboard; the Python API and scraper belong on Render.
-
-## Scraper notes
-
-The database is the source of truth and the workbook is a generated snapshot.
-The scraper tracks event metadata, speaker changes, exhibitors, and fetch
-errors. It uses polite delays and does not bypass logins, paywalls, CAPTCHAs,
-or bot protection. Detailed scraper notes and selector guidance remain in
-`scraper/README.md`.
+The project does not bypass logins, CAPTCHAs, paywalls, bot protection, or
+site terms of service. It does not scrape email addresses or phone numbers.

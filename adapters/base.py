@@ -24,6 +24,8 @@ class EventMeta:
     render: bool = False     # True if the speaker page needs a JS-capable browser
     wait_selector: str | None = None  # CSS selector to wait for if render=True
     region: str = "US"       # "US" / "EMEA" / "Global" — used to filter exports
+    directory_type: str = "speakers"  # "speakers" or "exhibitors"
+    directory_source_url: str = ""     # public directory URL for non-speaker data
 
 
 def empty_speaker(name: str) -> dict:
@@ -43,6 +45,7 @@ class AggregatorMeta:
     name: str
     focus_area: str
     source_urls: tuple[str, ...] = ()
+    # Kept for adapters written against the original single-source contract.
     source_url: str = ""
     render: bool = False
     wait_selector: str | None = None

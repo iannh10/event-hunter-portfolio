@@ -1,17 +1,20 @@
-let events = [
-  { id: 1, name: "SaaStr Annual", type: "Conference", date: "Sep 15–17, 2026", month: "Sep", location: "Austin, TX", region: "South", speakers: [{ name: "Jason Lemkin", role: "Founder, SaaStr", initials: "JL", color: "#6c5ce7" }, { name: "Sarah Chen", role: "VP Marketing, Acme", initials: "SC", color: "#e28c71" }, { name: "Marcus Lee", role: "CEO, GrowthLabs", initials: "ML", color: "#5bb88c" }], speakerCount: 24, verified: "8 min ago", description: "The world’s largest gathering for B2B SaaS founders, operators, and revenue leaders. A strong opportunity to connect with high-intent growth teams.", audience: "B2B SaaS founders & operators", size: "2,000+ attendees", sponsorship: "Available", website: "https://www.saastrannual.com", logo: "S", logoColor: "#6c5ce7", shortlisted: true },
-  { id: 2, name: "MarTech Summit", type: "Summit", date: "Oct 4–6, 2026", month: "Oct", location: "Chicago, IL", region: "Midwest", speakers: [{ name: "Maya Patel", role: "CMO, Northstar", initials: "MP", color: "#d77d9a" }, { name: "Liam Brooks", role: "Director of Growth, Vanta", initials: "LB", color: "#5291c4" }, { name: "Nina Ross", role: "VP Digital, Kinetic", initials: "NR", color: "#da9e52" }], speakerCount: 18, verified: "24 min ago", description: "A senior-level summit focused on the future of marketing technology, customer experience, and measurable growth.", audience: "Marketing & digital leaders", size: "1,200+ attendees", sponsorship: "Limited packages", website: "https://www.martechsummit.com", logo: "M", logoColor: "#dc7e96", shortlisted: true },
-  { id: 3, name: "Product Marketing World", type: "Conference", date: "Nov 8–10, 2026", month: "Nov", location: "San Francisco, CA", region: "West Coast", speakers: [{ name: "Priya Shah", role: "CMO, CloudCo", initials: "PS", color: "#e39956" }, { name: "Owen Wright", role: "Head of PMM, Layer", initials: "OW", color: "#6b9cc1" }, { name: "Ana Torres", role: "Product Marketing, Notion", initials: "AT", color: "#7c6fda" }], speakerCount: 31, verified: "1 hr ago", description: "Practical insight and peer connection for the people shaping category narratives, launches, and product-led growth.", audience: "Product marketing leaders", size: "900+ attendees", sponsorship: "Available", website: "https://www.productmarketingworld.com", logo: "P", logoColor: "#51a980", shortlisted: true },
-  { id: 4, name: "B2B Marketing Exchange", type: "Conference", date: "Feb 22–24, 2027", month: "Feb", location: "Scottsdale, AZ", region: "West Coast", speakers: [{ name: "Elena Rodriguez", role: "VP Demand Gen, Drift", initials: "ER", color: "#b578ca" }, { name: "David Kim", role: "CMO, Loop", initials: "DK", color: "#699ac1" }, { name: "Tara Smith", role: "VP Brand, ZoomInfo", initials: "TS", color: "#6ab48c" }], speakerCount: 26, verified: "2 hrs ago", description: "An energetic gathering for B2B marketers sharing practical playbooks across demand generation, ABM, and revenue marketing.", audience: "B2B marketing practitioners", size: "1,500+ attendees", sponsorship: "Available", website: "https://www.b2bmarketing.net", logo: "B", logoColor: "#e0a24e", shortlisted: false },
-  { id: 5, name: "INBOUND", type: "Festival", date: "Sep 5–8, 2026", month: "Sep", location: "Boston, MA", region: "East Coast", speakers: [{ name: "Alicia Keys", role: "Creative Director", initials: "AK", color: "#df7f8f" }, { name: "Tom Bilyeu", role: "Founder, Impact Theory", initials: "TB", color: "#6a9fc0" }, { name: "Monica Reyes", role: "CMO, HubSpot", initials: "MR", color: "#d69c56" }], speakerCount: 100, verified: "3 hrs ago", description: "A broad, high-energy marketing and sales festival with a diverse speaker lineup, workshops, and an active partner ecosystem.", audience: "Marketing, sales & CX", size: "10,000+ attendees", sponsorship: "Waitlist", website: "https://www.inbound.com", logo: "I", logoColor: "#d7768d", shortlisted: false },
-  { id: 6, name: "Content Marketing World", type: "Conference", date: "Aug 18–21, 2026", month: "Aug", location: "Cleveland, OH", region: "Midwest", speakers: [{ name: "Ann Handley", role: "Chief Content Officer", initials: "AH", color: "#6d62d9" }, { name: "Brian Clark", role: "Founder, Copyblogger", initials: "BC", color: "#6bb38c" }, { name: "Jasmine Lee", role: "Content Director, Webflow", initials: "JL", color: "#da9c58" }], speakerCount: 45, verified: "Yesterday", description: "A community-driven conference for content leaders exploring strategy, storytelling, AI, and the future of brand publishing.", audience: "Content & brand marketers", size: "3,000+ attendees", sponsorship: "Available", website: "https://www.contentmarketingworld.com", logo: "C", logoColor: "#639bc5", shortlisted: false }
-];
+let events = window.__EVENT_HUNTER_EVENTS__ || [];
+const snapshotSummary = window.__EVENT_HUNTER_SUMMARY__ || {};
 
 const state = { query: "", quick: "all", region: "all", type: "all", sort: "date", range: "since_last_sync", view: "events", eventPage: 0 };
 const eventPageSize = 20;
-let liveApiAvailable = false;
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#039;", '"': "&quot;" }[char]));
+
+function updateSnapshotSummary() {
+  const eventCount = Number(snapshotSummary.events_calendar_rows) || events.length;
+  const speakerCount = Number(snapshotSummary.active_speakers) || 0;
+  const exhibitorCount = Number(snapshotSummary.active_exhibitors) || 0;
+  $("#agent-status-detail").textContent = `Upcoming U.S. events · ${eventCount} Events Calendar rows logged`;
+  $("#workbook-event-count").textContent = eventCount;
+  $("#workbook-speaker-count").textContent = speakerCount;
+  $("#workbook-exhibitor-count").textContent = exhibitorCount;
+}
 
 const themeToggle = $("#theme-toggle");
 const themeToggleLabel = $("#theme-toggle-label");
@@ -61,7 +64,7 @@ function renderEvents() {
     const haystack = [event.name, event.type, event.location, event.region, ...event.speakers.flatMap((speaker) => [speaker.name, speaker.role])].join(" ").toLowerCase();
     const matchesQuery = haystack.includes(state.query.toLowerCase());
     const matchesQuick = state.quick === "all" || (state.quick === "shortlist" && event.shortlisted) || (state.quick === "upcoming" && ["Aug", "Sep", "Oct", "Nov"].includes(event.month));
-    const matchesRange = liveApiAvailable ? true : matchesEventRange(event);
+    const matchesRange = matchesEventRange(event);
     return matchesQuery && matchesQuick && matchesRange && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
   });
   if (state.sort === "name") visible.sort((a, b) => a.name.localeCompare(b.name));
@@ -83,7 +86,7 @@ function renderEvents() {
   $("#events-page").textContent = visible.length ? `${pageStart + 1}–${Math.min(pageStart + eventPageSize, visible.length)} of ${visible.length}` : "0 of 0";
   $("#events-prev").disabled = state.eventPage === 0;
   $("#events-next").disabled = state.eventPage >= pageCount - 1;
-  $("#empty-state p").textContent = state.range === "since_last_sync" || state.range === "all" ? "Try a different search or clear your filters." : "No demo events fall within this event range yet.";
+  $("#empty-state p").textContent = state.range === "since_last_sync" || state.range === "all" ? "Try a different search or clear your filters." : "No events fall within this event range.";
   $("#empty-state").hidden = visible.length !== 0;
   $("#event-table-body").innerHTML = pageEvents.map((event, index) => eventRow(event, pageStart + index + 1)).join("");
   $("#event-table-body").querySelectorAll("[data-event-id]").forEach((element) => element.addEventListener("click", (event) => {
@@ -98,22 +101,10 @@ function renderEvents() {
   }));
 }
 
-function eventDataScore(event) {
-  const checks = [
-    event.date && event.date !== "Date TBD",
-    event.location && event.location !== "Location TBD",
-    event.website && event.website !== "#",
-    Number(event.speakerCount) > 0,
-    event.verified && event.verified !== "Not checked",
-  ];
-  return Math.round((checks.filter(Boolean).length / checks.length) * 100);
-}
-
 function eventRow(event, rank = 1) {
   const tierClass = rank <= 7 ? "tier-top" : rank <= 14 ? "tier-mid" : "tier-low";
-  const score = eventDataScore(event);
   const speakerCount = Number(event.speakerCount) || (event.speakers || []).length;
-  return `<article class="event-row ${tierClass}" data-event-id="${event.id}" role="listitem"><div class="event-rank-block"><span class="event-rank">${rank}</span><button class="favorite-button ${event.shortlisted ? "active" : ""}" data-favorite="${event.id}" type="button" aria-label="${event.shortlisted ? "Remove from shortlist" : "Add to shortlist"}">${event.shortlisted ? "★" : "☆"}</button></div><div class="event-main"><div class="event-kicker"><span class="source-badge">Event database</span><span>${escapeHtml(event.type)}</span></div><h3 class="event-title">${escapeHtml(event.name)}</h3><p class="event-subtitle">${escapeHtml(event.date)} · ${escapeHtml(event.location)}</p><p class="event-detail"><span class="status-dot"></span>${speakerCount} speakers · Verified ${escapeHtml(event.verified)}</p></div><button class="event-action" type="button">Open event ↗</button><div class="event-score"><span>Data confidence ${score}%</span><div class="score-bar"><i style="width:${score}%"></i></div><div class="feedback" aria-label="Rate this event"><button type="button" aria-label="Useful event">♡</button><button type="button" aria-label="Not useful event">×</button></div></div></article>`;
+  return `<article class="event-row ${tierClass}" data-event-id="${event.id}" role="listitem"><div class="event-rank-block"><span class="event-rank">${rank}</span><button class="favorite-button ${event.shortlisted ? "active" : ""}" data-favorite="${event.id}" type="button" aria-label="${event.shortlisted ? "Remove from shortlist" : "Add to shortlist"}">${event.shortlisted ? "★" : "☆"}</button></div><div class="event-main"><div class="event-kicker"><span class="source-badge">Event database</span><span>${escapeHtml(event.type)}</span></div><h3 class="event-title">${escapeHtml(event.name)}</h3><p class="event-subtitle">${escapeHtml(event.date)} · ${escapeHtml(event.location)}</p><p class="event-detail"><span class="status-dot"></span>${speakerCount} speakers · Verified ${escapeHtml(event.verified)}</p></div><button class="event-action" type="button">Open event ↗</button></article>`;
 }
 
 function renderShortlist() {
@@ -163,26 +154,10 @@ function renderCalendar() {
   $("#calendar-agenda-list").querySelectorAll("[data-event-id]").forEach((item) => item.addEventListener("click", () => openDrawer(Number(item.dataset.eventId))));
 }
 
-async function loadLiveEvents(rangeKey = state.range) {
-  try {
-    const response = await fetch(`/api/events?range=${encodeURIComponent(rangeKey)}`);
-    if (!response.ok) throw new Error("Local API unavailable");
-    const payload = await response.json();
-    if (!Array.isArray(payload.events)) throw new Error("Invalid event response");
-    events = payload.events;
-    liveApiAvailable = true;
-    renderEvents();
-    renderShortlist();
-    if (state.view === "calendar") renderCalendar();
-  } catch (_) {
-    liveApiAvailable = false;
-  }
-}
-
 function openDrawer(id) {
   const event = events.find((item) => item.id === id);
   const speakers = event.speakers.map((speaker) => `<div class="speaker-card"><span class="speaker-avatar">${speaker.initials}</span><div><strong>${escapeHtml(speaker.name)}</strong><small>${escapeHtml(speaker.role)}</small></div><a href="https://www.linkedin.com" target="_blank" rel="noreferrer" aria-label="View speaker profile">↗</a></div>`).join("");
-  $("#drawer-content").innerHTML = `<div class="drawer-hero"><span class="event-logo">${event.logo}</span><div><h2 id="drawer-title">${escapeHtml(event.name)}</h2><p>${event.date} · ${event.location}</p></div></div><div class="drawer-actions"><a href="${event.website}" target="_blank" rel="noreferrer">Visit event website ↗</a><button id="drawer-shortlist" type="button">${event.shortlisted ? "★ Shortlisted" : "☆ Add to shortlist"}</button></div><section class="detail-section"><h3>Why it’s on your radar</h3><p class="detail-copy">${escapeHtml(event.description)}</p></section><section class="detail-section"><h3>Event information</h3><div class="detail-grid"><div><span>Audience</span><strong>${escapeHtml(event.audience)}</strong></div><div><span>Estimated size</span><strong>${event.size}</strong></div><div><span>Event type</span><strong>${event.type}</strong></div><div><span>Sponsorship</span><strong>${event.sponsorship}</strong></div></div><div class="confidence"><span>Data confidence · 96%</span><div class="confidence-bar"><i></i></div></div></section><section class="detail-section"><h3>Speaker lineup · ${event.speakerCount} confirmed</h3><div class="speaker-cards">${speakers}</div></section><section class="detail-section"><h3>Source</h3><a class="source-link" href="${event.website}" target="_blank" rel="noreferrer">${event.website.replace("https://", "").replace("www.", "").split("/")[0]} ↗</a><p class="detail-copy" style="margin-top:7px">Last verified ${event.verified}</p></section>`;
+  $("#drawer-content").innerHTML = `<div class="drawer-hero"><span class="event-logo">${event.logo}</span><div><h2 id="drawer-title">${escapeHtml(event.name)}</h2><p>${event.date} · ${event.location}</p></div></div><div class="drawer-actions"><a href="${event.website}" target="_blank" rel="noreferrer">Visit event website ↗</a><button id="drawer-shortlist" type="button">${event.shortlisted ? "★ Shortlisted" : "☆ Add to shortlist"}</button></div><section class="detail-section"><h3>Why it’s on your radar</h3><p class="detail-copy">${escapeHtml(event.description)}</p></section><section class="detail-section"><h3>Event information</h3><div class="detail-grid"><div><span>Audience</span><strong>${escapeHtml(event.audience)}</strong></div><div><span>Estimated size</span><strong>${event.size}</strong></div><div><span>Event type</span><strong>${event.type}</strong></div><div><span>Sponsorship</span><strong>${event.sponsorship}</strong></div></div></section><section class="detail-section"><h3>Speaker lineup · ${event.speakerCount} confirmed</h3><div class="speaker-cards">${speakers}</div></section><section class="detail-section"><h3>Source</h3><a class="source-link" href="${event.website}" target="_blank" rel="noreferrer">${event.website.replace("https://", "").replace("www.", "").split("/")[0]} ↗</a><p class="detail-copy" style="margin-top:7px">Last verified ${event.verified}</p></section>`;
   $("#drawer-shortlist").addEventListener("click", () => { event.shortlisted = !event.shortlisted; renderEvents(); renderShortlist(); openDrawer(event.id); showToast(event.shortlisted ? "Added to your shortlist" : "Removed from your shortlist"); });
   $("#drawer-backdrop").hidden = false; $("#event-drawer").classList.add("open"); $("#event-drawer").setAttribute("aria-hidden", "false");
 }
@@ -198,8 +173,8 @@ $("#range-filter").addEventListener("change", (event) => {
   state.range = event.target.value;
   state.eventPage = 0;
   const label = event.target.options[event.target.selectedIndex].text;
-  if (liveApiAvailable) loadLiveEvents(state.range); else renderEvents();
-  showToast(`Event Scout will search: ${label}`);
+  renderEvents();
+  showToast(`Showing events for: ${label}`);
 });
 $("#events-prev").addEventListener("click", () => { if (state.eventPage > 0) { state.eventPage -= 1; renderEvents(); } });
 $("#events-next").addEventListener("click", () => { state.eventPage += 1; renderEvents(); });
@@ -222,7 +197,7 @@ document.querySelectorAll('a[href="#shortlist"]').forEach((item) => item.addEven
 $("#calendar-prev").addEventListener("click", () => { calendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth() - 1, 1); renderCalendar(); });
 $("#calendar-next").addEventListener("click", () => { calendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth() + 1, 1); renderCalendar(); });
 $("#calendar-today").addEventListener("click", () => { calendarCursor = currentMonthCursor(); renderCalendar(); });
-$("#shortlist-export").addEventListener("click", () => showToast("Your shortlist is ready to export"));
+$("#shortlist-export").addEventListener("click", () => showToast("Run export_xlsx.py to create the full workbook"));
 
 let runTimers = [];
 function clearRunTimers() { runTimers.forEach((timer) => clearTimeout(timer)); runTimers = []; }
@@ -233,16 +208,16 @@ function resetResearchRun(query) {
   $("#run-query").textContent = query;
   const rangeSelect = $("#range-filter");
   $("#run-range").textContent = `Event range: ${rangeSelect.options[rangeSelect.selectedIndex].text}`;
-  $("#run-footer-status").textContent = "Agent is preparing your research run...";
+  $("#run-footer-status").textContent = "Preparing the local UI preview...";
   $("#cancel-run").textContent = "Cancel";
   document.querySelectorAll(".run-step").forEach((step) => { step.classList.remove("active", "complete"); step.querySelector(".step-state").textContent = "Waiting"; });
 }
 function startDemoResearch() {
-  const query = $("#brief-input").value.trim() || "Refresh tracked event pages and speaker lineups";
+  const query = $("#brief-input").value.trim() || "Upcoming U.S. events and public speaker lineups";
   resetResearchRun(query);
   $("#run-backdrop").hidden = false;
   const steps = Array.from(document.querySelectorAll(".run-step"));
-  const stepNames = ["Checking tracked event sources...", "Reading event pages...", "Refreshing speaker data...", "Organizing verified results..."];
+  const stepNames = ["Reviewing event records...", "Reading event details...", "Reviewing speaker data...", "Organizing the local view..."];
   steps.forEach((step, index) => {
     runTimers.push(setTimeout(() => {
       if (index > 0) { steps[index - 1].classList.remove("active"); steps[index - 1].classList.add("complete"); steps[index - 1].querySelector(".step-state").textContent = "Done"; }
@@ -253,42 +228,14 @@ function startDemoResearch() {
     const lastStep = steps[steps.length - 1];
     lastStep.classList.remove("active"); lastStep.classList.add("complete"); lastStep.querySelector(".step-state").textContent = "Done";
     const speakerTotal = events.reduce((sum, event) => sum + event.speakerCount, 0);
-    $(".run-panel").classList.add("finished"); $("#run-footer-status").textContent = `Found ${events.length} events and ${speakerTotal} speakers. Dashboard updated.`; $("#cancel-run").textContent = "View results";
-    $("#agent-status-title").textContent = "Agent synced"; $("#agent-status-detail").textContent = `Just now · ${events.length} events updated`;
-    showToast(`${events.length} verified events are ready in your dashboard`);
+    $(".run-panel").classList.add("finished"); $("#run-footer-status").textContent = `Preview complete: ${events.length} events and ${speakerTotal} speakers.`; $("#cancel-run").textContent = "View results";
+    $("#agent-status-title").textContent = "Snapshot ready"; $("#agent-status-detail").textContent = `${events.length} events · read-only local view`;
+    showToast(`${events.length} events are ready in the static UI`);
     runTimers.push(setTimeout(closeResearchRun, 1300));
   }, steps.length * 900 + 650));
 }
-async function startResearch() {
-  if (!liveApiAvailable) { startDemoResearch(); return; }
-  const query = $("#brief-input").value.trim() || "Refresh tracked event pages and speaker lineups";
-  resetResearchRun(query);
-  $("#run-backdrop").hidden = false;
-  const steps = Array.from(document.querySelectorAll(".run-step"));
-  steps[0].classList.add("active"); steps[0].querySelector(".step-state").textContent = "Running";
-  $("#run-footer-status").textContent = "Running the live tracked-event scraper...";
-  try {
-    const response = await fetch("/api/scrape", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ range: state.range }) });
-    const payload = await response.json();
-    if (!response.ok || !payload.ok) throw new Error(payload.error || "Live scrape failed");
-    steps.forEach((step) => { step.classList.remove("active"); step.classList.add("complete"); step.querySelector(".step-state").textContent = "Done"; });
-    await loadLiveEvents(state.range);
-    const summary = payload.summary || {};
-    $(".run-panel").classList.add("finished");
-    $("#run-footer-status").textContent = `Live sync complete. Checked ${summary.checked || events.length} events.`;
-    $("#cancel-run").textContent = "View results";
-    $("#agent-status-title").textContent = "Agent synced";
-    $("#agent-status-detail").textContent = `Just now · ${events.length} events loaded`;
-    showToast(`${events.length} events loaded from the local scraper`);
-    runTimers.push(setTimeout(closeResearchRun, 1500));
-  } catch (error) {
-    steps[0].classList.remove("active");
-    $("#run-footer-status").textContent = `Live scraper failed: ${error.message}`;
-    $("#cancel-run").textContent = "Close";
-  }
-}
-$("#run-agent").addEventListener("click", startResearch);
+$("#run-agent").addEventListener("click", startDemoResearch);
 $("#cancel-run").addEventListener("click", closeResearchRun);
-$("#export-button").addEventListener("click", () => showToast("Your filtered event list is ready to export"));
+$("#export-button").addEventListener("click", () => showToast("Run export_xlsx.py for the full evidence workbook"));
+updateSnapshotSummary();
 renderEvents(); renderShortlist();
-loadLiveEvents();

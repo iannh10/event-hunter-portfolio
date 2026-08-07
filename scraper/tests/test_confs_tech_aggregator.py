@@ -16,6 +16,37 @@ FUTURE_HTML = """
 </body></html>
 """
 
+MEDIAPOST_HTML = """
+<html>
+  <head><title>MediaPost 2099 Events Calendar</title></head>
+  <body>
+    <ul class="events">
+      <li class="event-card">
+        <a href="https://events.mediapost.com/retail-2099" onclick="events_upcoming">
+          Brand Insider Summit: Retail
+          <em>August 12-15, 2099, Olympic Valley</em>
+        </a>
+      </li>
+      <li class="event-card">
+        <a href="https://events.mediapost.com/academic-2099" onclick="events_upcoming">
+          International Conference on Marketing Research
+          <em>September 15-17, 2099, Chicago, IL</em>
+        </a>
+      </li>
+    </ul>
+  </body>
+</html>
+"""
+
+CPGMEDIA_HTML = """
+<div class="upcoming-event_div">
+  <h6>Nosh Live LA 2099</h6>
+  <div class="date-location_div"><p>December 3 + 4, 2099</p></div>
+  <div class="date-location_div"><p>Marina del Rey, CA</p></div>
+  <a href="https://app.bevnet.com/event/noshlive2099/register">Register</a>
+</div>
+"""
+
 
 class DirectoryAggregatorTests(unittest.TestCase):
     def test_academic_conference_is_rejected_before_relevance(self):
@@ -52,6 +83,32 @@ class DirectoryAggregatorTests(unittest.TestCase):
         self.assertEqual(events[0].focus_area, aggregator.AGGREGATOR.focus_area)
         self.assertEqual(events[0].directory_source_url, "https://directory.example/events")
         self.assertNotIn("TBD", events[0].dates)
+
+    def test_mediapost_calendar_parser_handles_city_only_locations(self):
+        events = aggregator.scrape_events(
+            MEDIAPOST_HTML,
+            "https://www.mediapost.com/events/2099/",
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].name, "Brand Insider Summit: Retail")
+        self.assertEqual(events[0].location, "Olympic Valley, CA")
+        self.assertEqual(events[0].dates, "August 12-15, 2099")
+
+    def test_cpg_media_parser_accepts_plus_separated_dates(self):
+        events = aggregator.scrape_events(CPGMEDIA_HTML, "https://www.cpgmedia.com/events")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].name, "Nosh Live LA 2099")
+        self.assertEqual(events[0].dates, "December 3 + 4, 2099")
+        self.assertEqual(events[0].location, "Marina del Rey, CA")
+
+    def test_mediapost_detail_url_variants_are_canonicalized(self):
+        self.assertEqual(
+            aggregator._canonical_event_url(
+                "https://events.mediapost.com/event/retail-tahoe-2099/home",
+                "https://www.mediapost.com/events/2099/",
+            ),
+            "https://events.mediapost.com/retail-tahoe-2099",
+        )
 
 
 if __name__ == "__main__":

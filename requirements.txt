@@ -1,4 +1,4 @@
-# Runtime dependencies for the dashboard API and bundled scraper.
+# Runtime dependencies for the scraper, workbook, dashboard, and MCP bridge.
 requests>=2.31
 beautifulsoup4>=4.12
 playwright>=1.40

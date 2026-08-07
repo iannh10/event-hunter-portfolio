@@ -8,7 +8,8 @@ import shutil
 from pathlib import Path
 from datetime import datetime, timezone
 
-DEFAULT_DB_PATH = Path(__file__).parent / "db" / "conferences.db"
+BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_DB_PATH = BASE_DIR / "db" / "conferences.db"
 DB_PATH = Path(os.getenv("EVENT_HUNTER_DB_PATH", str(DEFAULT_DB_PATH))).expanduser()
 
 SCHEMA = """

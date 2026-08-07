@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Generate the self-contained, read-only EventScout UI from SQLite."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+import db
+from date_utils import parse_event_date
+from event_validation import is_us_location
+
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = Path(
+    os.getenv("EVENT_HUNTER_DB_PATH", str(BASE_DIR / "db" / "conferences.db"))
+).expanduser()
+DEFAULT_OUTPUT_PATH = Path(
+    os.getenv("EVENT_HUNTER_DASHBOARD_PATH", str(BASE_DIR / "dashboard.html"))
+).expanduser()
+UI_COLORS = ("#6c5ce7", "#e28c71", "#5bb88c", "#5291c4", "#da9e52", "#d77d9a")
+
+
+def _script_json(value: object) -> str:
+    """Serialize data safely for an inline script tag."""
+    return json.dumps(value, ensure_ascii=False, default=str).replace("</", "<\\/")
+
+
+def _read_data() -> tuple[list[dict], dict[str, int], dict[str, int], dict[str, list[dict]]]:
+    db.DB_PATH = DB_PATH
+    db.init_db()
+    with db.get_conn() as conn:
+        event_rows = [dict(row) for row in conn.execute("SELECT * FROM events")]
+        speaker_rows = [
+            dict(row)
+            for row in conn.execute("SELECT * FROM speakers WHERE is_active = 1")
+        ]
+        exhibitor_rows = [
+            dict(row)
+            for row in conn.execute("SELECT * FROM exhibitors WHERE is_active = 1")
+        ]
+
+    speaker_counts: dict[str, int] = {}
+    speaker_records: dict[str, list[dict]] = {}
+    for speaker in speaker_rows:
+        event_id = speaker["event_id"]
+        speaker_counts[event_id] = speaker_counts.get(event_id, 0) + 1
+        speaker_records.setdefault(event_id, []).append(speaker)
+
+    exhibitor_counts: dict[str, int] = {}
+    for exhibitor in exhibitor_rows:
+        event_id = exhibitor["event_id"]
+        exhibitor_counts[event_id] = exhibitor_counts.get(event_id, 0) + 1
+
+    today = datetime.now(timezone.utc).date()
+    events: list[dict] = []
+    for event in event_rows:
+        parsed_date = parse_event_date(event.get("dates"))
+        if parsed_date is None or parsed_date.date() < today:
+            continue
+        if str(event.get("region") or "US").upper() != "US":
+            continue
+        if not is_us_location(event.get("location")):
+            continue
+        event["_parsed_date"] = parsed_date
+        events.append(event)
+
+    events.sort(key=lambda item: (item["_parsed_date"], str(item.get("name") or "").casefold()))
+    return events, speaker_counts, exhibitor_counts, speaker_records
+
+
+def _display_date(value: object) -> str:
+    parsed = parse_event_date(str(value or ""))
+    if parsed is None:
+        return ""
+    return parsed.strftime("%b %d, %Y").replace(" 0", " ")
+
+
+def _initials(name: str) -> str:
+    parts = [part for part in str(name).split() if part]
+    return "".join(part[0] for part in parts[:2]).upper() or "?"
+
+
+def _legacy_events(
+    events: list[dict], speaker_counts: dict[str, int], speaker_records: dict[str, list[dict]]
+) -> list[dict]:
+    """Map verified SQLite rows to the retained EventScout UI data shape."""
+    result: list[dict] = []
+    for index, event in enumerate(events, start=1):
+        event_id = event["event_id"]
+        speakers = []
+        for speaker_index, speaker in enumerate(speaker_records.get(event_id, [])[:8]):
+            role_parts = [speaker.get("title"), speaker.get("company")]
+            role = ", ".join(str(part).strip() for part in role_parts if part) or "Public speaker"
+            speakers.append({
+                "name": speaker["name"],
+                "role": role,
+                "initials": _initials(speaker["name"]),
+                "color": UI_COLORS[speaker_index % len(UI_COLORS)],
+            })
+        name = str(event.get("name") or "Event")
+        result.append({
+            "id": index,
+            "name": name,
+            "type": "Conference",
+            "date": _display_date(event.get("dates")),
+            "month": _display_date(event.get("dates"))[:3],
+            "location": event.get("location") or "",
+            "region": event.get("region") or "US",
+            "speakers": speakers,
+            "speakerCount": speaker_counts.get(event_id, 0),
+            "verified": event.get("last_checked_at") or "Latest snapshot",
+            "description": event.get("notes") or event.get("focus_area") or "Public event listing.",
+            "audience": event.get("focus_area") or "Marketing and commerce professionals",
+            "size": event.get("est_attendees") or "Not specified",
+            "sponsorship": "Not listed",
+            "website": event.get("event_url") or "#",
+            "logo": name[:1].upper(),
+            "logoColor": UI_COLORS[(index - 1) % len(UI_COLORS)],
+            "shortlisted": False,
+        })
+    return result
+
+
+def _dashboard_html(events: list[dict], speaker_counts: dict[str, int], exhibitor_counts: dict[str, int], speaker_records: dict[str, list[dict]]) -> str:
+    template_path = BASE_DIR / "index.html"
+    stylesheet_path = BASE_DIR / "styles.css"
+    script_path = BASE_DIR / "app.js"
+    template = template_path.read_text(encoding="utf-8")
+    stylesheet = stylesheet_path.read_text(encoding="utf-8")
+    script = script_path.read_text(encoding="utf-8")
+
+    # The standalone file keeps the prior visual UI but carries its data and
+    # behavior inline. Remove Google Fonts and file references so opening the
+    # file never requires a service, package, or external asset.
+    template = re.sub(r"\s*<link rel=\"preconnect\"[^>]+>\s*", "\n", template)
+    template = re.sub(r"\s*<link href=\"https://fonts\.googleapis\.com[^>]+>\s*", "\n", template)
+    stylesheet = re.sub(r"@import\s+url\([^;]+;\s*", "", stylesheet)
+    template = template.replace(
+        '<link rel="stylesheet" href="./styles.css" />',
+        f"<style>\n{stylesheet}\n</style>",
+    )
+
+    display_events = _legacy_events(events, speaker_counts, speaker_records)
+    event_ids = {event["event_id"] for event in events}
+    summary = {
+        "events_calendar_rows": len(display_events),
+        "active_speakers": sum(count for event_id, count in speaker_counts.items() if event_id in event_ids),
+        "active_exhibitors": sum(exhibitor_counts.values()),
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    inline_script = (
+        f"<script>window.__EVENT_HUNTER_EVENTS__ = {_script_json(display_events)};</script>"
+        f"<script>window.__EVENT_HUNTER_SUMMARY__ = {_script_json(summary)};</script>"
+        f"<script>\n{script}\n</script>"
+    )
+    template = template.replace('<script src="./app.js"></script>', inline_script)
+    if "./styles.css" in template or "./app.js" in template:
+        raise RuntimeError("Dashboard template still contains an external local asset reference")
+    return template
+
+
+def generate_dashboard(output_path: str | Path | None = None) -> Path:
+    """Generate the dashboard and return its absolute path."""
+    requested = Path(output_path).expanduser() if output_path else DEFAULT_OUTPUT_PATH
+    requested = requested.resolve()
+    requested.parent.mkdir(parents=True, exist_ok=True)
+    events, speaker_counts, exhibitor_counts, speaker_records = _read_data()
+    requested.write_text(
+        _dashboard_html(events, speaker_counts, exhibitor_counts, speaker_records),
+        encoding="utf-8",
+    )
+    return requested
+
+
+if __name__ == "__main__":
+    import sys
+
+    output = sys.argv[1] if len(sys.argv) > 1 else None
+    print(generate_dashboard(output))

@@ -12,6 +12,8 @@ from . import stubs
 from . import confs_tech_aggregator
 from . import cosmopack
 from . import cpg_supply_chain
+from . import cpg_operations
+from . import exhibitors
 
 # Each entry: (EventMeta, scrape_function)
 REGISTRY = [
@@ -25,7 +27,22 @@ REGISTRY = [
     (cosmopack.EVENT_LV, cosmopack.scrape),
     (cosmopack.EVENT_MIAMI, cosmopack.scrape),
 ] + [(event, cpg_supply_chain.scrape) for event in cpg_supply_chain.EVENTS] \
-  + [(event, stubs.scrape) for event in stubs.EVENTS]
+  + [(stubs.UNBOUND_2026, stubs.scrape_unbound)] \
+  + [(event, stubs.scrape) for event in stubs.EVENTS if event.event_id not in {
+      stubs.UNBOUND_2026.event_id, stubs.FORRESTER_EMEA_2026.event_id
+  }] \
+  + [(event, cpg_operations.scrape) for event in cpg_operations.SCRAPABLE_EVENTS] \
+  + [(event, cpg_operations.scrape_metadata_only) for event in cpg_operations.TRACKING_EVENTS]
+
+
+# Each entry: (EventMeta, exhibitor_scrape_function)
+EXHIBITOR_REGISTRY = [
+    (cosmopack.EVENT_LV, exhibitors.scrape_cosmoprof),
+    (cosmopack.EVENT_MIAMI, exhibitors.scrape_cosmoprof),
+    (cpg_supply_chain.SUPPLYSIDE_GLOBAL_2026, exhibitors.scrape_supplyside),
+    (cpg_supply_chain.PACK_EXPO_INTL_2026, exhibitors.scrape_packexpo),
+    (cpg_supply_chain.PACK_EXPO_LV_2027, exhibitors.scrape_packexpo),
+]
 
 
 # Aggregator registry: (AggregatorMeta, scrape_events_function)

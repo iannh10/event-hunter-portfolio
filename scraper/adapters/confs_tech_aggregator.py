@@ -17,8 +17,10 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import yaml
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, NavigableString, Tag
 
+from date_utils import parse_event_date as _parse_event_date
+from event_validation import is_us_location as _is_us_location
 from .base import AggregatorMeta, EventMeta
 
 
@@ -43,7 +45,9 @@ RELEVANT_NAME_TERMS = (
     "advertising", "brand", "customer", "sales", "content", "social", "media",
     "seo", "crm", "grocery", "food", "consumer", "supply chain", "packaging",
     "beauty", "cosmetic", "digital", "b2b", "experience", "loyalty", "expo",
-    "trade show", "tradeshow",
+    "trade show", "tradeshow", "data", "programmatic", "email", "video",
+    "performance", "out of home", "automotive", "beverage", "beer", "bevnet",
+    "nosh", "brewbound",
 )
 
 CONFERENCE_TERMS = (
@@ -69,6 +73,29 @@ US_STATE_ABBREVIATIONS = {
     "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK",
     "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV",
     "WI", "WY", "DC",
+}
+
+MEDIAPOST_EVENT_HOST = "events.mediapost.com"
+MEDIAPOST_CITY_STATES = {
+    "austin": "TX",
+    "chicago": "IL",
+    "clearwater": "FL",
+    "deer valley": "UT",
+    "lake tahoe": "CA",
+    "los angeles": "CA",
+    "la": "CA",
+    "naples": "FL",
+    "napa": "CA",
+    "new orleans": "LA",
+    "new york": "NY",
+    "nyc": "NY",
+    "nashville": "TN",
+    "olympic valley": "CA",
+    "park city": "UT",
+    "santa barbara": "CA",
+    "savannah": "GA",
+    "scottsdale": "AZ",
+    "washington": "DC",
 }
 
 MONTHS = {
@@ -160,44 +187,7 @@ def _month_number(value: str) -> int:
 
 def parse_event_date(value: str | None) -> datetime | None:
     """Parse a concrete date from directory text; return None on failure."""
-    text = " ".join(str(value or "").split())
-    if not text:
-        return None
-
-    match = ISO_DATE_PATTERN.search(text)
-    if match:
-        try:
-            return datetime.strptime(match.group(), "%Y-%m-%d")
-        except ValueError:
-            return None
-
-    match = NUMERIC_DATE_PATTERN.search(text)
-    if match:
-        for fmt in ("%m/%d/%Y", "%m-%d-%Y", "%d/%m/%Y", "%d-%m-%Y"):
-            try:
-                return datetime.strptime(match.group(), fmt)
-            except ValueError:
-                continue
-        return None
-
-    match = DATE_PATTERN.search(text)
-    if match:
-        try:
-            return datetime(
-                int(match.group("year")),
-                _month_number(match.group("month")),
-                int(match.group("day")),
-            )
-        except (KeyError, ValueError):
-            return None
-
-    match = MONTH_YEAR_PATTERN.search(text)
-    if match:
-        try:
-            return datetime(int(match.group("year")), _month_number(match.group("month")), 1)
-        except (KeyError, ValueError):
-            return None
-    return None
+    return _parse_event_date(value)
 
 
 def _extract_date_text(container: Tag) -> str:
@@ -225,20 +215,13 @@ def parse_location(value: str | None) -> str | None:
     )
     if match:
         return " ".join(match.group(0).split())
-    if re.search(r"\b(?:United States|U\.S\.A?\.?|USA)\b", text, re.IGNORECASE):
+    if _is_us_location(text):
         return "United States"
     return None
 
 
 def is_us_location(value: str | None) -> bool:
-    normalized = " ".join(str(value or "").split())
-    if re.search(r"\b(?:United States|U\.S\.A?\.?|USA)\b", normalized, re.IGNORECASE):
-        return True
-    state_pattern = "|".join(sorted(US_STATE_NAMES, key=len, reverse=True))
-    return bool(
-        re.search(rf",\s*(?:{state_pattern})\b", normalized)
-        or re.search(rf",\s*(?:{'|'.join(sorted(US_STATE_ABBREVIATIONS))})\b", normalized)
-    )
+    return _is_us_location(value)
 
 
 def _event_container(link: Tag) -> Tag:
@@ -254,18 +237,243 @@ def _event_container(link: Tag) -> Tag:
 
 
 def _canonical_event_url(href: str, source_url: str) -> str:
-    return urljoin(source_url, href.strip()) if href.strip() else ""
+    if not href.strip():
+        return ""
+    candidate = urljoin(source_url, href.strip())
+    parsed = urlparse(candidate)
+    if parsed.scheme not in {"http", "https"}:
+        return ""
+    if parsed.netloc.casefold() == MEDIAPOST_EVENT_HOST:
+        path = re.sub(r"^/event/", "/", parsed.path)
+        path = re.sub(r"/(?:home|summary)/?$", "", path)
+        candidate = parsed._replace(path=path, query="", fragment="").geturl()
+    return candidate
 
 
-def _event_id(name: str, event_url: str) -> str:
+def _event_id(name: str, event_url: str, event_date: str = "") -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")[:56]
-    digest = hashlib.sha1(event_url.encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha1(f"{event_url}|{event_date}".encode("utf-8")).hexdigest()[:12]
     return f"directory_conf_{slug or 'candidate'}_{digest}"
+
+
+def _is_mediapost_source(source_url: str) -> bool:
+    return urlparse(source_url).netloc.casefold() in {"mediapost.com", "www.mediapost.com"}
+
+
+def _mediapost_name(link: Tag) -> str:
+    """Get the event title without the date/location annotation in the link."""
+    copy = BeautifulSoup(str(link), "html.parser")
+    for tag in copy.select("em, time"):
+        tag.decompose()
+    return " ".join(copy.get_text(" ", strip=True).split())
+
+
+def _mediapost_year(soup: BeautifulSoup, source_url: str) -> str:
+    heading = soup.find(["h1", "title"])
+    heading_text = heading.get_text(" ", strip=True) if heading else ""
+    match = re.search(r"\b(20\d{2})\b", f"{heading_text} {source_url}")
+    return match.group(1) if match else ""
+
+
+def _mediapost_date_text_value(value: str, year: str) -> str:
+    text = " ".join(str(value or "").split())
+    for pattern in (DATE_PATTERN, NUMERIC_DATE_PATTERN, ISO_DATE_PATTERN, MONTH_YEAR_PATTERN):
+        match = pattern.search(text)
+        if match:
+            return match.group(0)
+    if not year:
+        return ""
+    match = re.search(
+        rf"\b(?P<month>{MONTH_PATTERN})\s+\d{{1,2}}"
+        rf"(?:\s*(?:[-–+&]|through|to)\s*(?:{MONTH_PATTERN}\s+)?\d{{1,2}})?\b",
+        text,
+        re.IGNORECASE,
+    )
+    return f"{match.group(0)}, {year}" if match else ""
+
+
+def _mediapost_date_text(container: Tag, year: str) -> str:
+    return _mediapost_date_text_value(container.get_text(" ", strip=True), year)
+
+
+def _mediapost_location(value: str | None) -> str | None:
+    text = " ".join(str(value or "").split())
+    if not text or re.search(r"location\s*(?:tba|tbd|to be announced)", text, re.IGNORECASE):
+        return None
+    location = parse_location(text)
+    if location:
+        return location
+    for city, state in sorted(MEDIAPOST_CITY_STATES.items(), key=lambda item: len(item[0]), reverse=True):
+        if re.search(rf"\b{re.escape(city)}\b", text, re.IGNORECASE):
+            return f"{city.title()}, {state}"
+    return None
+
+
+def _scrape_cpgmedia_events(soup: BeautifulSoup, source_url: str) -> list[EventMeta]:
+    """Parse CPG Media's first-party event cards."""
+    events: list[EventMeta] = []
+    today = datetime.now(timezone.utc).date()
+    max_events = max(1, int(os.getenv("EVENT_DISCOVERY_MAX_EVENTS", "100")))
+    for card in soup.select(".upcoming-event_div"):
+        title = card.find(["h5", "h6"])
+        register_link = card.find("a", href=True)
+        if not title or not register_link:
+            continue
+        name = " ".join(title.get_text(" ", strip=True).split())
+        event_url = _canonical_event_url(register_link.get("href", ""), source_url)
+        fields = [p.get_text(" ", strip=True) for p in card.select(".date-location_div p")]
+        date_text = fields[0] if fields else ""
+        location_text = fields[1] if len(fields) > 1 else ""
+        academic_reason = academic_exclusion_reason(name, f"{date_text} {location_text}")
+        if academic_reason:
+            _log_rejection(name, f"academic exclusion pattern: {academic_reason}", source_url)
+            continue
+        if not is_relevant_candidate(name, f"{date_text} {location_text}"):
+            _log_rejection(name, "not relevant to the configured marketing/commerce scope", source_url)
+            continue
+        event_date = parse_event_date(date_text)
+        if not event_date:
+            _log_rejection(name, "no parseable event date", source_url)
+            continue
+        if event_date.date() < today:
+            _log_rejection(name, f"event date is in the past: {event_date.date().isoformat()}", source_url)
+            continue
+        location = parse_location(location_text)
+        if not location or not is_us_location(location):
+            _log_rejection(name, f"no determinable U.S. location: {location_text or '<empty>'}", source_url)
+            continue
+        events.append(EventMeta(
+            event_id=_event_id(name, event_url, event_date.date().isoformat()),
+            name=name,
+            dates=date_text,
+            location=location,
+            focus_area=AGGREGATOR.focus_area,
+            est_attendees="Not specified",
+            lineup_status="Unconfirmed",
+            speaker_source_url="",
+            event_url=event_url,
+            notes=f"Directory candidate fetched from {source_url}.",
+            render=False,
+            region="US",
+            directory_type="speakers",
+            directory_source_url=source_url,
+        ))
+        if len(events) >= max_events:
+            break
+    logger.info(
+        "CPG Media discovery from %s retained %d verified upcoming U.S. candidates",
+        source_url, len(events),
+    )
+    return events
+
+
+def _scrape_mediapost_events(soup: BeautifulSoup, source_url: str) -> list[EventMeta]:
+    """Parse MediaPost's upcoming cards and calendar rows."""
+    events: list[EventMeta] = []
+    seen_urls: set[str] = set()
+    year = _mediapost_year(soup, source_url)
+    today = datetime.now(timezone.utc).date()
+    max_events = max(1, int(os.getenv("EVENT_DISCOVERY_MAX_EVENTS", "100")))
+
+    candidates: list[tuple[Tag, str, str, str]] = []
+    for link in soup.select("a[href]"):
+        event_url = _canonical_event_url(link.get("href", ""), source_url)
+        if urlparse(event_url).netloc.casefold() != MEDIAPOST_EVENT_HOST:
+            continue
+        if "events_upcoming" not in link.get("onclick", ""):
+            continue
+        parent = link.parent if isinstance(link.parent, Tag) else link
+        candidates.append((link, _mediapost_name(link), _mediapost_date_text(parent, year), parent.get_text(" ", strip=True)))
+
+    calendar = soup.select_one("#events_calendar")
+    if calendar:
+        for link in calendar.select("a[href]"):
+            event_url = _canonical_event_url(link.get("href", ""), source_url)
+            if urlparse(event_url).netloc.casefold() != MEDIAPOST_EVENT_HOST:
+                continue
+            item = link
+            while isinstance(item.parent, Tag) and item.parent is not calendar:
+                item = item.parent
+            try:
+                item_index = next(index for index, child in enumerate(calendar.contents) if child is item)
+            except StopIteration:
+                continue
+            previous = calendar.contents[item_index - 1] if item_index else ""
+            following = calendar.contents[item_index + 1] if item_index + 1 < len(calendar.contents) else ""
+            date_fragment = previous.get_text(" ", strip=True) if isinstance(previous, Tag) else str(previous).strip()
+            location_fragment = following.get_text(" ", strip=True) if isinstance(following, Tag) else str(following).strip()
+            candidates.append((link, _mediapost_name(link), _mediapost_date_text_value(date_fragment, year), f"{date_fragment} {location_fragment}"))
+
+    for link, name, date_text, source_text in candidates:
+        event_url = _canonical_event_url(link.get("href", ""), source_url)
+        if len(name) < 5:
+            _log_rejection(name, "candidate name is too short", source_url)
+            continue
+        if event_url in seen_urls:
+            _log_rejection(name, "duplicate event URL", source_url)
+            continue
+
+        academic_reason = academic_exclusion_reason(name, source_text)
+        if academic_reason:
+            _log_rejection(name, f"academic exclusion pattern: {academic_reason}", source_url)
+            continue
+        if not is_relevant_candidate(name, source_text):
+            _log_rejection(name, "not relevant to the configured marketing/commerce scope", source_url)
+            continue
+        if not any(term in _normalize(f"{name} {source_text}") for term in CONFERENCE_TERMS):
+            _log_rejection(name, "does not look like a conference or trade show", source_url)
+            continue
+
+        event_date = parse_event_date(date_text)
+        if not event_date:
+            _log_rejection(name, "no parseable event date", source_url)
+            continue
+        if event_date.date() < today:
+            _log_rejection(name, f"event date is in the past: {event_date.date().isoformat()}", source_url)
+            continue
+
+        location = _mediapost_location(source_text)
+        if not location:
+            _log_rejection(name, "no determinable location", source_url)
+            continue
+        if not is_us_location(location):
+            _log_rejection(name, f"non-U.S. location: {location}", source_url)
+            continue
+
+        seen_urls.add(event_url)
+        events.append(EventMeta(
+            event_id=_event_id(name, event_url, event_date.date().isoformat()),
+            name=name,
+            dates=date_text,
+            location=location,
+            focus_area=AGGREGATOR.focus_area,
+            est_attendees="Not specified",
+            lineup_status="Unconfirmed",
+            speaker_source_url="",
+            event_url=event_url,
+            notes=f"Directory candidate fetched from {source_url}.",
+            render=False,
+            region="US",
+            directory_type="speakers",
+            directory_source_url=source_url,
+        ))
+        if len(events) >= max_events:
+            break
+
+    logger.info(
+        "MediaPost discovery from %s retained %d verified upcoming U.S. candidates",
+        source_url, len(events),
+    )
+    return events
 
 
 def scrape_events(html: str, source_url: str = "") -> list[EventMeta]:
     """Parse configured directory HTML into verified, upcoming U.S. events."""
     soup = BeautifulSoup(html, "html.parser")
+    if urlparse(source_url).netloc.casefold() == "www.cpgmedia.com":
+        return _scrape_cpgmedia_events(soup, source_url)
+    if _is_mediapost_source(source_url):
+        return _scrape_mediapost_events(soup, source_url)
     events: list[EventMeta] = []
     seen_urls: set[str] = set()
     max_events = max(1, int(os.getenv("EVENT_DISCOVERY_MAX_EVENTS", "100")))

@@ -35,12 +35,15 @@ import sys
 import time
 import argparse
 import logging
+from pathlib import Path
 from urllib.parse import urlparse
 from datetime import datetime, timezone, timedelta
 
 import db
 import fetcher
 from adapters import REGISTRY, AGGREGATOR_REGISTRY, EXHIBITOR_REGISTRY
+from event_validation import validate_event_metadata
+from run_lock import JobAlreadyRunning, acquire_run_lock
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,6 +51,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("scraper.run")
 
+BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_INTERVAL_SECONDS = 3600  # 1 hour
 
 
@@ -69,7 +73,7 @@ def metadata_dict(event_meta):
     }
 
 
-def run_aggregators():
+def _run_aggregators():
     """Fetch configured directory pages and add verified event candidates."""
     db.init_db()
     conn = db.get_conn()
@@ -80,6 +84,8 @@ def run_aggregators():
         "candidates": 0,
         "new": 0,
         "refreshed": 0,
+        "skipped_invalid": 0,
+        "empty_sources": 0,
     }
 
     logger.info("=== Running Aggregators ===")
@@ -120,15 +126,33 @@ def run_aggregators():
                 summary["errors"] += 1
                 continue
 
+            if not new_events:
+                summary["empty_sources"] += 1
+                logger.warning(
+                    "[%s] parsed zero candidates from %s; review the source markup or availability",
+                    agg_meta.aggregator_id,
+                    source_url,
+                )
+
             # Upsert the discovered events.
             new_count = 0
             refreshed_count = 0
             for event_meta in new_events:
+                event_dict = metadata_dict(event_meta)
+                quality_errors = validate_event_metadata(event_dict, require_future=True)
+                if quality_errors:
+                    logger.warning(
+                        "[%s] rejected by ingestion validation: %s",
+                        event_meta.event_id,
+                        "; ".join(quality_errors),
+                    )
+                    summary["skipped_invalid"] += 1
+                    continue
                 existing = conn.execute(
                     "SELECT 1 FROM events WHERE event_id = ?",
                     (event_meta.event_id,),
                 ).fetchone()
-                db.upsert_event(conn, metadata_dict(event_meta))
+                db.upsert_event(conn, event_dict)
                 if existing is None:
                     new_count += 1
                 else:
@@ -146,6 +170,12 @@ def run_aggregators():
     conn.close()
     logger.info("=== Aggregators Complete ===")
     return summary
+
+
+def run_aggregators():
+    """Run directory discovery while preventing overlapping jobs."""
+    with acquire_run_lock():
+        return _run_aggregators()
 
 
 def run_exhibitor_sources():
@@ -215,16 +245,31 @@ def run_exhibitor_sources():
     return summary
 
 
-def run_once():
+def _run_once():
     """Refresh only conferences already registered in the project."""
     db.init_db()
     conn = db.get_conn()
 
-    summary = {"checked": 0, "changed": 0, "errors": 0, "skipped_no_url": 0}
+    summary = {
+        "checked": 0,
+        "changed": 0,
+        "errors": 0,
+        "skipped_no_url": 0,
+        "skipped_invalid": 0,
+    }
 
     for event_meta, scrape_fn in REGISTRY:
         summary["checked"] += 1
         event_dict = metadata_dict(event_meta)
+        quality_errors = validate_event_metadata(event_dict)
+        if quality_errors:
+            logger.warning(
+                "[%s] skipped invalid event metadata: %s",
+                event_meta.event_id,
+                "; ".join(quality_errors),
+            )
+            summary["skipped_invalid"] += 1
+            continue
         db.upsert_event(conn, event_dict)
         conn.commit()
 
@@ -295,11 +340,17 @@ def run_once():
     return summary
 
 
+def run_once():
+    """Refresh tracked events while preventing overlapping jobs."""
+    with acquire_run_lock():
+        return _run_once()
+
+
 def export_xlsx():
     """Trigger Excel export after a scrape cycle."""
     try:
         import export_xlsx
-        export_xlsx.export("Event Hunter.xlsx")
+        export_xlsx.export(str(BASE_DIR / "Event Hunter.xlsx"))
         logger.info("Excel export complete.")
     except Exception as e:
         logger.error(f"Excel export failed: {e}")
@@ -311,8 +362,11 @@ def run_loop(interval: int):
     while True:
         cycle += 1
         logger.info(f"=== Loop cycle {cycle} starting ===")
-        run_once()
-        export_xlsx()
+        try:
+            run_once()
+            export_xlsx()
+        except JobAlreadyRunning as exc:
+            logger.warning("Skipping cycle because another job owns the lock: %s", exc)
 
         next_run = datetime.now(timezone.utc) + timedelta(seconds=interval)
         logger.info(
@@ -340,9 +394,13 @@ if __name__ == "__main__":
 
     db.init_db()
 
-    if args.loop:
-        run_loop(args.interval)
-    else:
-        result = run_once()
-        export_xlsx()
+    try:
+        if args.loop:
+            run_loop(args.interval)
+        else:
+            result = run_once()
+            export_xlsx()
+    except JobAlreadyRunning as exc:
+        logger.error("Scraper did not start: %s", exc)
+        sys.exit(2)
     sys.exit(0)

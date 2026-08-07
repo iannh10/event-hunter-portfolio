@@ -2,8 +2,8 @@
 """MCP bridge for the U.S. Marketing Event Hunter.
 
 This module gives Claude Code (or another MCP client) a small interface for
-reviewing the database, refreshing tracked events, running an explicitly
-requested search, and exporting the workbook.
+reviewing the database, refreshing tracked events, running on-demand directory
+discovery, opening the static dashboard, and exporting the workbook.
 
 The MCP dependency is imported only when the server is started. That keeps the
 database-facing functions importable and testable before the optional SDK is
@@ -15,11 +15,19 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any, Iterable
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+# The MCP entrypoint lives under scraper/, but the project data and canonical
+# compatibility modules live at the repository root. Put the root first so
+# every tool uses the same database and export code when Claude launches this
+# file directly.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 DB_PATH = Path(
     os.getenv("EVENT_HUNTER_DB_PATH", str(PROJECT_ROOT / "db" / "conferences.db"))
 ).expanduser()
@@ -123,10 +131,12 @@ def discover_new_events() -> str:
     discovery_summary = run.run_aggregators()
     after = json.loads(list_events(5000, active_only=False))["events"]
     added = [event for event in after if event.get("event_id") not in before]
+    artifacts = _refresh_artifacts()
     return _json({
         "added": added,
         "count": len(added),
         "summary": discovery_summary,
+        **artifacts,
     })
 
 
@@ -134,24 +144,57 @@ def refresh_scraper() -> str:
     """Refresh tracked speaker/exhibitor pages without web discovery."""
     import run
 
-    return _json({"summary": run.run_once()})
+    summary = run.run_once()
+    return _json({"summary": summary, **_refresh_artifacts()})
 
 
-def export_workbook(output_path: str | None = None) -> str:
-    """Export the workbook inside the project directory."""
+def _dashboard_path() -> Path:
+    import generate_dashboard
+
+    generate_dashboard.DB_PATH = DB_PATH
+    return generate_dashboard.generate_dashboard()
+
+
+def _workbook_path(output_path: str | None = None) -> Path:
     requested = Path(output_path) if output_path else DEFAULT_EXPORT_PATH
     if not requested.is_absolute():
         requested = PROJECT_ROOT / requested
     requested = requested.resolve()
-    try:
-        requested.relative_to(PROJECT_ROOT)
-    except ValueError as exc:
-        raise ValueError("output_path must stay inside the event-hunter project") from exc
+    if output_path:
+        try:
+            requested.relative_to(PROJECT_ROOT)
+        except ValueError as exc:
+            raise ValueError("output_path must stay inside the event-hunter project") from exc
+    return requested
 
+
+def _refresh_artifacts(output_path: str | None = None) -> dict[str, str]:
+    """Write the workbook and matching dashboard from the same SQLite state."""
     import export_xlsx
 
-    export_xlsx.export(str(requested))
-    return _json({"output_path": str(requested)})
+    workbook_path = _workbook_path(output_path)
+    export_xlsx.export(str(workbook_path))
+    dashboard_path = _dashboard_path()
+    return {
+        "workbook_path": str(workbook_path),
+        "dashboard_path": str(dashboard_path),
+    }
+
+
+def _open_dashboard() -> str:
+    """Regenerate the local read-only dashboard and open it in a browser."""
+    import webbrowser
+
+    artifacts = _refresh_artifacts()
+    dashboard_path = Path(artifacts["dashboard_path"])
+    opened = webbrowser.open(dashboard_path.as_uri())
+    return _json({**artifacts, "opened": bool(opened)})
+
+
+def export_workbook(output_path: str | None = None) -> str:
+    """Export the workbook inside the project directory."""
+    artifacts = _refresh_artifacts(output_path)
+    return _json(artifacts)
 
 
 def create_server():
@@ -209,6 +252,11 @@ def create_server():
     def refresh_event_data() -> str:
         """Refresh tracked speaker and exhibitor pages without discovery."""
         return refresh_scraper()
+
+    @server.tool()
+    def open_dashboard() -> str:
+        """Regenerate and open the self-contained read-only dashboard."""
+        return _open_dashboard()
 
     @server.tool()
     def export_event_workbook(output_path: str | None = None) -> str:
