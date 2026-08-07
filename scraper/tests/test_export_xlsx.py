@@ -55,6 +55,18 @@ class ExportDateTests(unittest.TestCase):
                     "speaker_source_url": "",
                     "event_url": "https://example.com/no-date",
                 })
+                db.upsert_event(conn, {
+                    "event_id": "invalid_non_us",
+                    "name": "London Retail Expo",
+                    "dates": "September 15-17, 2099",
+                    "location": "London, UK",
+                    "region": "EMEA",
+                    "focus_area": "Retail",
+                    "est_attendees": "Unknown",
+                    "lineup_status": "Unconfirmed",
+                    "speaker_source_url": "",
+                    "event_url": "https://example.com/london",
+                })
                 conn.commit()
             finally:
                 conn.close()

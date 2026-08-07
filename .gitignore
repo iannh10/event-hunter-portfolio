@@ -1,22 +1,28 @@
 # Python caches and local environments
 __pycache__/
 *.py[cod]
-*$py.class
+*.pyo
+*.pyd
 .venv/
 env/
 venv/
 .env
 
-# Generated files
+# Local runtime data and generated artifacts
+db/*.db
+db/*.db-shm
+db/*.db-wal
+db/*.db.lock
+scraper/db/*.db
+scraper/db/*.db-shm
+scraper/db/*.db-wal
+scraper/db/*.db.lock
 debug_html/
 *.log
 *.xlsx
-*.docx
+dashboard.html
+.mcp.json
 ~$*
 
 # macOS
 .DS_Store
-
-# SQLite runtime sidecars. Keep the bundled database snapshot tracked.
-scraper/db/*.db-shm
-scraper/db/*.db-wal

@@ -43,6 +43,31 @@ class CleanupDatabaseTests(unittest.TestCase):
                 conn.close()
         db.DB_PATH = original_db_path
 
+    def test_cleanup_identifies_non_us_and_unknown_date_rows(self):
+        original_db_path = db.DB_PATH
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db.DB_PATH = Path(temp_dir) / "conferences.db"
+            db.DB_PATH.touch()
+            db.init_db()
+            conn = db.get_conn()
+            try:
+                db.upsert_event(conn, {
+                    "event_id": "bad_london",
+                    "name": "Retail Expo",
+                    "dates": "TBD 2099",
+                    "location": "London, UK",
+                    "region": "EMEA",
+                    "focus_area": "Retail",
+                    "event_url": "https://example.com/london",
+                })
+                conn.commit()
+                reasons = cleanup_db.find_invalid_events(conn)[0][1]
+                self.assertTrue(any("unknown or unparseable" in reason for reason in reasons))
+                self.assertTrue(any("non-U.S." in reason for reason in reasons))
+            finally:
+                conn.close()
+        db.DB_PATH = original_db_path
+
 
 if __name__ == "__main__":
     unittest.main()

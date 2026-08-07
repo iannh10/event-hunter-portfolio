@@ -14,6 +14,8 @@ from pathlib import Path
 
 import db
 from adapters.confs_tech_aggregator import EXCLUDE_PATTERNS, academic_exclusion_reason
+from date_utils import parse_event_date
+from event_validation import is_us_location
 
 
 PLACEHOLDER_REASONS = {
@@ -43,6 +45,14 @@ def find_invalid_events(conn) -> list[tuple[dict, list[str]]]:
             reasons.append(f"academic exclusion pattern: {academic_reason}")
         if str(event.get("event_id", "")).startswith("wiki_conf_"):
             reasons.append("legacy Wikipedia event id")
+
+        if parse_event_date(event.get("dates")) is None:
+            reasons.append("unknown or unparseable event date")
+
+        if not is_us_location(event.get("location")):
+            reasons.append(f"non-U.S. or unknown location: {event.get('location') or '<empty>'}")
+        if str(event.get("region") or "US").upper() != "US":
+            reasons.append(f"non-U.S. region: {event.get('region')}")
 
         for field, reason in PLACEHOLDER_REASONS.items():
             if _is_placeholder(event.get(field)):

@@ -1,144 +1,32 @@
-# U.S. Marketing Event Hunter
+# Scraper notes
 
-Daily-runnable event intelligence agent for discovering and tracking U.S.
-marketing conferences, trade shows, speakers, and exhibitors. The project is
-designed for broad marketing research: B2B, demand generation, martech,
-content, brand, ecommerce, retail media, customer experience, advertising, and
-related CPG and commerce events.
-
-## What it does
-
-- Tracks event dates, locations, regions, focus areas, lineup status, and source URLs.
-- Scrapes public speaker pages with site-specific adapters.
-- Scrapes public exhibitor directories into a separate company-lead pipeline.
-- Detects additions, removals, metadata changes, and fetch/parse failures.
-- Preserves disappeared records as inactive history rather than deleting them.
-- Exports a workbook with Events Calendar, Speaker Leads, Exhibitor Leads, and Change Log sheets.
-- Filters past events and sorts upcoming events chronologically.
-
-The current registry is a curated starter set, not a claim that it contains
-every U.S. marketing conference. Add event adapters as research expands.
-
-## Setup
-
-```bash
-pip install -r requirements.txt
-playwright install chromium   # needed for JavaScript-rendered pages
-```
-
-## Daily use
+The repository-root commands are the supported entrypoints:
 
 ```bash
 python3 run.py
+python3 generate_dashboard.py
 python3 export_xlsx.py
 python3 cleanup_db.py
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s scraper/tests -v
 ```
 
-`cleanup_db.py` is dry-run by default. Use `--apply --backup PATH` only after
-reviewing the rows it reports; cleanup deletions are written to `change_log`.
+The scraper tracks event metadata, public speaker pages, public exhibitor
+directories, and an append-only change log. It uses official event pages as
+the primary source and preserves disappeared records as inactive history.
 
-Routine refreshes do not run discovery. Ask Claude to call
-`discover_conferences()` when you want an on-demand directory pass. It fetches
-the source URLs in `../config/discovery.yml`; it does not call Google, Bing, or
-another search engine API. Candidates with academic signals, missing dates,
-missing locations, past dates, or non-U.S. locations are rejected and logged.
+Discovery is an explicit, on-demand operation through the Claude Code MCP
+tool `discover_conferences()`. It fetches the directory URLs in
+`config/discovery.yml` and never calls a search-engine API. The aggregator
+rejects academic conference patterns before relevance scoring, and rejects
+records without a real upcoming date, a determinable U.S. location, or a
+configured focus area.
 
-For recurring monitoring:
+`generate_dashboard.py` reads SQLite and writes one self-contained
+`dashboard.html` file. It does not fetch data, start a local service, or load
+external assets. The dashboard is read-only and intentionally omits fit scores.
 
-```bash
-python3 run.py --loop --interval 3600
-```
+`cleanup_db.py` is dry-run by default. Review its output, create a backup, and
+use `--apply --backup PATH` only when the proposed deletions are correct.
 
-## Claude Code integration
-
-The project includes a local MCP bridge in `mcp_server.py` and a project-scoped
-`.mcp.json`. Install the requirements, then open the project with Claude Code:
-
-```bash
-python3 -m pip install -r requirements.txt
-claude mcp list
-claude
-```
-
-If Python is installed at a different path, update the `command` value in
-`.mcp.json`. Claude Code will ask you to approve the project MCP server before
-using it. The bridge exposes database status, events, discovery candidates,
-speakers, exhibitors, recent changes, one-shot tracked-event refreshes,
-on-demand directory discovery, and workbook export.
-
-MCP does not replace scheduling. For Render, the root `render.yaml` provisions
-a 15-minute Cron Job that calls the authenticated dashboard API, keeping the
-web service and scraper on the same persistent SQLite database. Locally, use
-macOS `launchd` or another scheduler to run `python3 run.py --loop --interval
-900` independently.
-
-The database at `db/conferences.db` is the source of truth. The generated
-workbook is a disposable review and outreach view.
-
-## Project layout
-
-- `adapters/` — event, speaker, exhibitor, and directory-discovery parsers
-- `../config/discovery.yml` — editable directory/index source list
-- `cleanup_db.py` — dry-run-first cleanup for invalid event rows
-- `.agents/skills/us-marketing-event-hunt/SKILL.md` — operating instructions for the agent
-- `db.py` — SQLite schema, normalization, and reconciliation
-- `run.py` — speaker and exhibitor orchestration
-- `verify_selectors.py` — live or fixture parser verification
-- `export_xlsx.py` — workbook generation
-- `cleanup_db.py` — dry-run cleanup of known out-of-scope records
-- `tests/` — parser, database, export, and runner tests
-
-## Adding an event
-
-1. Confirm the official event URL, dates, location, marketing category, and region.
-2. Find the official speaker or exhibitor source.
-3. Determine whether the page requires JavaScript rendering.
-4. Inspect the actual DOM and save a fixture when possible.
-5. Add an `EventMeta` and parser in `adapters/<event_slug>.py`.
-6. Register speaker sources in `REGISTRY` or company directories in `EXHIBITOR_REGISTRY`.
-7. Verify parsed records, not merely CSS selector counts:
-
-   ```bash
-   python3 verify_selectors.py <event_id> --html debug_html/<event_id>.html
-   ```
-
-8. Add focused tests and run the full suite before trusting the live output.
-
-## Data model
-
-- `events` — event metadata, region, source type, and change timestamps
-- `speakers` — active and historical public speaker records
-- `exhibitors` — active and historical public company records
-- `change_log` — append-only audit trail
-- `page_cache` — content hashes used to avoid unnecessary parsing
-
-Speaker and exhibitor data are intentionally separate. A company directory
-must not be converted into invented people or speaker leads.
-
-## Data quality and source boundaries
-
-The scraper normalizes whitespace, skips nameless records, deduplicates repeated
-markup, and preserves known fields when a later page omits them. Empty parser
-results do not update the content hash, so a selector failure is retried.
-
-Use official event pages as the primary source. Search snippets, secondary
-calendars, and unsourced speaker names are discovery leads only. The project
-does not bypass logins, CAPTCHAs, paywalls, bot detection, or site terms of
-service. It does not scrape email addresses or phone numbers.
-
-The optional cleanup command is dry-run by default:
-
-```bash
-python3 cleanup_db.py
-python3 cleanup_db.py --apply
-```
-
-Back up the database before applying changes.
-
-## Branding and scope
-
-This project is intentionally independent from any company-specific event
-program. It is a general U.S. marketing-conference tracker and can be adapted
-to a particular team by adding categories, scoring fields, or approved event
-sources without changing the core fetch and reconciliation pipeline.
+The project does not bypass logins, CAPTCHAs, paywalls, bot protection, or site
+terms of service, and it does not scrape personal contact details.

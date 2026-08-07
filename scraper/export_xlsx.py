@@ -8,6 +8,7 @@ Usage: python3 export_xlsx.py [output_path]
 """
 import re
 import sys
+import os
 from datetime import datetime
 from pathlib import Path
 from openpyxl import Workbook
@@ -15,6 +16,13 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
 import db
+from date_utils import parse_event_date
+from event_validation import is_us_location
+
+BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_EXPORT_PATH = Path(
+    os.getenv("EVENT_HUNTER_EXPORT_PATH", str(BASE_DIR / "Event Hunter.xlsx"))
+).expanduser()
 
 NAVY = "1F3864"
 GREEN = "E2EFDA"
@@ -57,24 +65,7 @@ def autosize(ws, widths):
 
 def parse_date(date_str):
     """Return the first concrete event date, or None when it is unparseable."""
-    if not date_str:
-        return None
-    try:
-        match = re.search(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})?.*?(20\d\d)', date_str, re.IGNORECASE)
-        if match:
-            month = match.group(1)[:3].title()
-            day = match.group(2) or '1'
-            year = match.group(3)
-            return datetime.strptime(f'{month} {day} {year}', '%b %d %Y')
-            
-        match2 = re.search(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*.*?(20\d\d)', date_str, re.IGNORECASE)
-        if match2:
-            month = match2.group(1)[:3].title()
-            year = match2.group(2)
-            return datetime.strptime(f'{month} 1 {year}', '%b %d %Y')
-    except Exception:
-        pass
-    return None
+    return parse_event_date(date_str)
 
 def export(output_path: str):
     db.init_db()
@@ -100,18 +91,25 @@ def export(output_path: str):
 
     # Fetch all events, filter out past events, then sort chronologically
     today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    events_data = [dict(r) for r in conn.execute("SELECT * FROM events")]
-    events_data = [
-        e for e in events_data
-        if parse_date(e["dates"]) is not None and parse_date(e["dates"]) >= today
-    ]
-    events_data.sort(key=lambda x: parse_date(x["dates"]))
+    events_data = []
+    for row in conn.execute("SELECT * FROM events"):
+        event = dict(row)
+        parsed_date = parse_date(event.get("dates"))
+        if parsed_date is None or parsed_date < today:
+            continue
+        if (event.get("region") or "US").upper() != "US":
+            continue
+        if not is_us_location(event.get("location")):
+            continue
+        event["_parsed_date"] = parsed_date
+        events_data.append(event)
+    events_data.sort(key=lambda x: x["_parsed_date"])
 
     r = 5
     for row in events_data:
-        vals = [row["name"], row["dates"], row["location"], row["region"], row["focus_area"],
-                row["est_attendees"], row["lineup_status"], row["directory_type"],
-                row["speaker_source_url"], row["directory_source_url"], row["event_url"],
+        vals = [row["name"], row["dates"], row["location"], row.get("region") or "US", row["focus_area"],
+                row["est_attendees"], row["lineup_status"], row.get("directory_type") or "speakers",
+                row["speaker_source_url"], row.get("directory_source_url"), row["event_url"],
                 row["last_changed_at"]]
         for c, v in enumerate(vals, 1):
             cell = ws.cell(row=r, column=c, value=v)
@@ -121,7 +119,7 @@ def export(output_path: str):
         ws.cell(row=r, column=7).fill = status_fill(row["lineup_status"])
         ws.cell(row=r, column=7).font = bold_font
         ws.cell(row=r, column=8).font = bold_font
-        if (row["region"] or "US") != "US":
+        if (row.get("region") or "US") != "US":
             ws.cell(row=r, column=4).fill = PatternFill("solid", fgColor=REGION_GRAY)
             ws.cell(row=r, column=4).font = bold_font
         ws.row_dimensions[r].height = 45
@@ -245,5 +243,5 @@ def export(output_path: str):
 
 
 if __name__ == "__main__":
-    out = sys.argv[1] if len(sys.argv) > 1 else "Event Hunter.xlsx"
+    out = sys.argv[1] if len(sys.argv) > 1 else str(DEFAULT_EXPORT_PATH)
     export(out)
