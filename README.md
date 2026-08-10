@@ -71,8 +71,28 @@ Discover new conferences, export the workbook, and open the dashboard.
 Open the dashboard.
 ```
 
+The project also includes Claude Code shortcuts: `/scan`, `/discover`, and
+`/dashboard`. These map to the refresh, directory discovery, and dashboard
+MCP tools so a handoff user does not need to remember the tool names.
+
 The MCP bridge does not schedule scraping. For recurring refreshes, use an
 operating-system scheduler or run `python3 run.py --loop --interval 900`.
+
+## Portable handoff
+
+To prepare a ZIP for another Mac, run:
+
+```bash
+python3 prepare_handoff.py
+```
+
+The ZIP includes the tracked source, the current SQLite snapshot, and the
+latest workbook/dashboard. The recipient can unzip it and double-click
+`setup_claude.command`, followed by `start_claude.command`, to use the agent
+from Claude Code without manually installing the project dependencies or
+changing directories. See [HANDOFF_FOR_SIARA.md](HANDOFF_FOR_SIARA.md) for
+the handoff instructions and the limitation that Claude's hosted website
+cannot directly execute a local MCP server.
 
 ## Getting updates
 
