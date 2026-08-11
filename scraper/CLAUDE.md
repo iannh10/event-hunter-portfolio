@@ -23,6 +23,7 @@ python3 export_xlsx.py
 python3 -m unittest discover -s tests -v
 ```
 
-The MCP bridge is `mcp_server.py`. It exposes read operations plus tracked-event
-refresh, on-demand directory-backed `discover_conferences()`, workbook export,
-and `open_dashboard()`.
+The MCP bridge is `mcp_server.py`. It exposes read operations plus asynchronous
+tracked-event and directory-backed scans, workbook export, and
+`get_dashboard_url()`. Local Claude Code uses stdio; the same module exposes
+authenticated Streamable HTTP for a remote deployment.

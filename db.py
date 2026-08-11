@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_DB_PATH = BASE_DIR / "db" / "conferences.db"
-DB_PATH = Path(os.getenv("EVENT_HUNTER_DB_PATH", str(DEFAULT_DB_PATH))).expanduser()
+DB_PATH = Path(os.getenv("DB_PATH", str(DEFAULT_DB_PATH))).expanduser()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -60,6 +60,17 @@ CREATE TABLE IF NOT EXISTS page_cache (
     last_fetched_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS jobs (
+    job_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed')),
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    events_found INTEGER,
+    error TEXT
+);
+
+CREATE INDEX IF NOT EXISTS jobs_status_idx ON jobs(status);
+
 CREATE TABLE IF NOT EXISTS exhibitors (
     exhibitor_key TEXT PRIMARY KEY,      -- stable hash of event_id + company name
     event_id TEXT NOT NULL,
@@ -108,6 +119,60 @@ def init_db():
         conn.execute("ALTER TABLE events ADD COLUMN directory_source_url TEXT")
     conn.commit()
     conn.close()
+
+
+def claim_scan_job(job_id: str) -> tuple[dict | None, bool]:
+    """Atomically return an existing running job or claim a new job slot."""
+    conn = get_conn()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT * FROM jobs WHERE status = 'running' ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()
+        if existing is not None:
+            conn.commit()
+            return dict(existing), False
+        started_at = now_iso()
+        conn.execute(
+            "INSERT INTO jobs (job_id, status, started_at, events_found) VALUES (?, 'running', ?, 0)",
+            (job_id, started_at),
+        )
+        conn.commit()
+        return dict(conn.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()), True
+    finally:
+        conn.close()
+
+
+def recover_running_scan_jobs() -> int:
+    """Mark jobs interrupted by a process restart as failed and release the guard."""
+    with get_conn() as conn:
+        cursor = conn.execute(
+            """UPDATE jobs
+               SET status = 'failed', finished_at = ?,
+                   error = COALESCE(error, 'scan interrupted by process restart')
+               WHERE status = 'running'""",
+            (now_iso(),),
+        )
+        conn.commit()
+        return cursor.rowcount
+
+
+def get_scan_job(job_id: str) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+    return dict(row) if row is not None else None
+
+
+def finish_scan_job(job_id: str, status: str, events_found: int = 0, error: str | None = None) -> None:
+    if status not in {"complete", "failed"}:
+        raise ValueError(f"Unsupported terminal job status: {status}")
+    with get_conn() as conn:
+        conn.execute(
+            """UPDATE jobs SET status = ?, finished_at = ?, events_found = ?, error = ?
+               WHERE job_id = ?""",
+            (status, now_iso(), int(events_found), error, job_id),
+        )
+        conn.commit()
 
 
 def clean_text(value):

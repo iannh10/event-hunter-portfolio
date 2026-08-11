@@ -15,11 +15,10 @@ from event_validation import is_us_location
 
 
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = Path(
-    os.getenv("EVENT_HUNTER_DB_PATH", str(BASE_DIR / "db" / "conferences.db"))
-).expanduser()
+DB_PATH = Path(os.getenv("DB_PATH", str(BASE_DIR / "db" / "conferences.db"))).expanduser()
+OUTPUT_DIR = Path(os.getenv("DASHBOARD_OUTPUT_DIR", str(BASE_DIR))).expanduser()
 DEFAULT_OUTPUT_PATH = Path(
-    os.getenv("EVENT_HUNTER_DASHBOARD_PATH", str(BASE_DIR / "dashboard.html"))
+    os.getenv("DASHBOARD_OUTPUT_PATH", str(OUTPUT_DIR / "dashboard.html"))
 ).expanduser()
 UI_COLORS = ("#6c5ce7", "#e28c71", "#5bb88c", "#5291c4", "#da9e52", "#d77d9a")
 
@@ -79,6 +78,20 @@ def _display_date(value: object) -> str:
     return parsed.strftime("%b %d, %Y").replace(" 0", " ")
 
 
+def _display_verified(value: object) -> str:
+    """Format verification timestamps for people, never expose raw ISO values."""
+    if not value:
+        return "Not yet verified"
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return "Recently"
+    return parsed.strftime("%b %d").replace(" 0", " ")
+
+
 def _initials(name: str) -> str:
     parts = [part for part in str(name).split() if part]
     return "".join(part[0] for part in parts[:2]).upper() or "?"
@@ -102,6 +115,15 @@ def _legacy_events(
                 "color": UI_COLORS[speaker_index % len(UI_COLORS)],
             })
         name = str(event.get("name") or "Event")
+        speaker_count = speaker_counts.get(event_id, 0)
+        lineup_status = str(event.get("lineup_status") or "").strip().casefold()
+        speaker_source_url = str(event.get("speaker_source_url") or "").strip()
+        if speaker_count:
+            speaker_summary = f"{speaker_count} speakers"
+        elif speaker_source_url and lineup_status in {"confirmed lineup", "partial lineup"}:
+            speaker_summary = "0 speakers"
+        else:
+            speaker_summary = "Speaker list not yet published"
         result.append({
             "id": index,
             "name": name,
@@ -111,8 +133,9 @@ def _legacy_events(
             "location": event.get("location") or "",
             "region": event.get("region") or "US",
             "speakers": speakers,
-            "speakerCount": speaker_counts.get(event_id, 0),
-            "verified": event.get("last_checked_at") or "Latest snapshot",
+            "speakerCount": speaker_count,
+            "speakerSummary": speaker_summary,
+            "verified": _display_verified(event.get("last_checked_at")),
             "description": event.get("notes") or event.get("focus_area") or "Public event listing.",
             "audience": event.get("focus_area") or "Marketing and commerce professionals",
             "size": event.get("est_attendees") or "Not specified",
@@ -138,7 +161,7 @@ def _dashboard_html(events: list[dict], speaker_counts: dict[str, int], exhibito
     # file never requires a service, package, or external asset.
     template = re.sub(r"\s*<link rel=\"preconnect\"[^>]+>\s*", "\n", template)
     template = re.sub(r"\s*<link href=\"https://fonts\.googleapis\.com[^>]+>\s*", "\n", template)
-    stylesheet = re.sub(r"@import\s+url\([^;]+;\s*", "", stylesheet)
+    stylesheet = re.sub(r"@import\s+url\([^)]*\);\s*", "", stylesheet)
     template = template.replace(
         '<link rel="stylesheet" href="./styles.css" />',
         f"<style>\n{stylesheet}\n</style>",
@@ -150,7 +173,7 @@ def _dashboard_html(events: list[dict], speaker_counts: dict[str, int], exhibito
         "events_calendar_rows": len(display_events),
         "active_speakers": sum(count for event_id, count in speaker_counts.items() if event_id in event_ids),
         "active_exhibitors": sum(exhibitor_counts.values()),
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at_display": _display_verified(datetime.now(timezone.utc)),
     }
     inline_script = (
         f"<script>window.__EVENT_HUNTER_EVENTS__ = {_script_json(display_events)};</script>"

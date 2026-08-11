@@ -1,44 +1,54 @@
 #!/usr/bin/env python3
-"""MCP bridge for the U.S. Marketing Event Hunter.
-
-This module gives Claude Code (or another MCP client) a small interface for
-reviewing the database, refreshing tracked events, running on-demand directory
-discovery, opening the static dashboard, and exporting the workbook.
-
-The MCP dependency is imported only when the server is started. That keeps the
-database-facing functions importable and testable before the optional SDK is
-installed.
-"""
+"""Local stdio and remote Streamable HTTP MCP bridge for Event Hunter."""
 
 from __future__ import annotations
 
+import hmac
 import json
+import logging
 import os
 import sqlite3
 import sys
+import threading
+import uuid
 from pathlib import Path
 from typing import Any, Iterable
 
 
 # The MCP entrypoint lives under scraper/, but the project data and canonical
 # compatibility modules live at the repository root. Put the root first so
-# every tool uses the same database and export code when Claude launches this
-# file directly.
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# every tool uses the same database and export code in local and Render runs.
+BASE_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE_DIR.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 DB_PATH = Path(
-    os.getenv("EVENT_HUNTER_DB_PATH", str(PROJECT_ROOT / "db" / "conferences.db"))
+    os.getenv("DB_PATH", str(PROJECT_ROOT / "db" / "conferences.db"))
 ).expanduser()
 DEFAULT_EXPORT_PATH = Path(
-    os.getenv("EVENT_HUNTER_EXPORT_PATH", str(PROJECT_ROOT / "Event Hunter.xlsx"))
+    os.getenv("EXPORT_PATH", str(PROJECT_ROOT / "Event Hunter.xlsx"))
 ).expanduser()
-_TABLES = {"events", "speakers", "exhibitors", "change_log"}
+DEFAULT_DASHBOARD_PATH = Path(
+    os.getenv(
+        "DASHBOARD_OUTPUT_PATH",
+        str(Path(os.getenv("DASHBOARD_OUTPUT_DIR", str(PROJECT_ROOT))) / "dashboard.html"),
+    )
+).expanduser()
+PORT = int(os.getenv("PORT", "8000"))
+MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").casefold()
+_TABLES = {"events", "speakers", "exhibitors", "change_log", "jobs"}
+logger = logging.getLogger("event_hunter.mcp")
 
 
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _configure_database_module() -> None:
+    import db
+
+    db.DB_PATH = DB_PATH
 
 
 def _connect() -> sqlite3.Connection:
@@ -84,7 +94,8 @@ def list_candidates(limit: int = 100) -> str:
     """List likely discovery stubs that still need a source or adapter."""
     events = _read_table("events", 5000, active_only=True)
     candidates = [
-        event for event in events
+        event
+        for event in events
         if not event.get("speaker_source_url")
         and not event.get("directory_source_url")
     ]
@@ -105,9 +116,13 @@ def recent_changes(limit: int = 100) -> str:
 
 def database_status() -> str:
     """Return row counts and database location for a quick health check."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
     with _connect() as conn:
         result: dict[str, Any] = {"database": str(DB_PATH)}
-        for table in ("events", "speakers", "exhibitors", "change_log", "page_cache"):
+        for table in ("events", "speakers", "exhibitors", "change_log", "page_cache", "jobs"):
             exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                 (table,),
@@ -117,54 +132,28 @@ def database_status() -> str:
     return _json(result)
 
 
-def discover_new_events() -> str:
-    """Fetch configured directory pages and report new event candidates."""
-    import db
-
-    db.init_db()
-    before = {
-        event.get("event_id")
-        for event in json.loads(list_events(5000, active_only=False))["events"]
-    }
-    import run
-
-    discovery_summary = run.run_aggregators()
-    after = json.loads(list_events(5000, active_only=False))["events"]
-    added = [event for event in after if event.get("event_id") not in before]
-    artifacts = _refresh_artifacts()
-    return _json({
-        "added": added,
-        "count": len(added),
-        "summary": discovery_summary,
-        **artifacts,
-    })
-
-
-def refresh_scraper() -> str:
-    """Refresh tracked speaker/exhibitor pages without web discovery."""
-    import run
-
-    summary = run.run_once()
-    return _json({"summary": summary, **_refresh_artifacts()})
+def _event_count() -> int:
+    with _connect() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0])
 
 
 def _dashboard_path() -> Path:
     import generate_dashboard
 
     generate_dashboard.DB_PATH = DB_PATH
-    return generate_dashboard.generate_dashboard()
+    generate_dashboard.DEFAULT_OUTPUT_PATH = DEFAULT_DASHBOARD_PATH
+    return generate_dashboard.generate_dashboard(DEFAULT_DASHBOARD_PATH)
 
 
-def _workbook_path(output_path: str | None = None) -> Path:
-    requested = Path(output_path) if output_path else DEFAULT_EXPORT_PATH
+def _allowed_output_path(output_path: str | None, default: Path) -> Path:
+    requested = Path(output_path).expanduser() if output_path else default
     if not requested.is_absolute():
         requested = PROJECT_ROOT / requested
     requested = requested.resolve()
     if output_path:
-        try:
-            requested.relative_to(PROJECT_ROOT)
-        except ValueError as exc:
-            raise ValueError("output_path must stay inside the event-hunter project") from exc
+        allowed_roots = {PROJECT_ROOT.resolve(), DB_PATH.parent.resolve()}
+        if not any(requested == root or root in requested.parents for root in allowed_roots):
+            raise ValueError("output_path must stay inside the project or configured database directory")
     return requested
 
 
@@ -172,7 +161,7 @@ def _refresh_artifacts(output_path: str | None = None) -> dict[str, str]:
     """Write the workbook and matching dashboard from the same SQLite state."""
     import export_xlsx
 
-    workbook_path = _workbook_path(output_path)
+    workbook_path = _allowed_output_path(output_path, DEFAULT_EXPORT_PATH)
     export_xlsx.export(str(workbook_path))
     dashboard_path = _dashboard_path()
     return {
@@ -181,20 +170,105 @@ def _refresh_artifacts(output_path: str | None = None) -> dict[str, str]:
     }
 
 
-def _open_dashboard() -> str:
-    """Regenerate the local read-only dashboard and open it in a browser."""
-    import webbrowser
+def _scan_worker(job_id: str, with_aggregators: bool) -> None:
+    """Run a scrape outside the MCP request and persist its terminal state."""
+    _configure_database_module()
+    import db
 
-    artifacts = _refresh_artifacts()
-    dashboard_path = Path(artifacts["dashboard_path"])
-    opened = webbrowser.open(dashboard_path.as_uri())
-    return _json({**artifacts, "opened": bool(opened)})
+    try:
+        db.init_db()
+        import run
+
+        summary: dict[str, Any] = {"refresh": run.run_once()}
+        if with_aggregators:
+            summary["discovery"] = run.run_aggregators()
+        artifacts = _refresh_artifacts()
+        db.finish_scan_job(job_id, "complete", _event_count())
+        logger.info("Scan %s completed: %s", job_id, _json({"summary": summary, **artifacts}))
+    except Exception as exc:  # pragma: no cover - exercised by worker failure tests
+        error = str(exc) or type(exc).__name__
+        logger.exception("Scan %s failed", job_id)
+        try:
+            db.finish_scan_job(job_id, "failed", _event_count() if DB_PATH.exists() else 0, error)
+        except Exception:
+            logger.exception("Could not persist failure for scan %s", job_id)
+
+
+def start_scan(with_aggregators: bool = False) -> str:
+    """Start a background scrape and return its persistent job record."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    requested_job_id = uuid.uuid4().hex
+    job, created = db.claim_scan_job(requested_job_id)
+    if not created:
+        return _json({"job_id": job["job_id"], "status": job["status"]})
+
+    worker = threading.Thread(
+        target=_scan_worker,
+        args=(requested_job_id, bool(with_aggregators)),
+        name=f"event-hunter-scan-{requested_job_id[:8]}",
+        daemon=True,
+    )
+    worker.start()
+    return _json({"job_id": requested_job_id, "status": "running"})
+
+
+def get_scan_status(job_id: str) -> str:
+    """Return the full persistent status row for a scan job."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    job = db.get_scan_job(job_id)
+    if job is None:
+        return _json({"job_id": job_id, "status": "not_found"})
+    return _json(job)
+
+
+def get_dashboard_url() -> str:
+    """Return the hosted dashboard URL configured for this deployment."""
+    return os.getenv("DASHBOARD_URL", "")
 
 
 def export_workbook(output_path: str | None = None) -> str:
-    """Export the workbook inside the project directory."""
-    artifacts = _refresh_artifacts(output_path)
-    return _json(artifacts)
+    """Export the current database view to an XLSX workbook."""
+    return _json(_refresh_artifacts(output_path))
+
+
+class BearerTokenMiddleware:
+    """Small ASGI middleware for the remote MCP endpoint."""
+
+    def __init__(self, app: Any, expected_token: str | None = None) -> None:
+        self.app = app
+        self.expected_token = os.getenv("MCP_TOKEN", "") if expected_token is None else expected_token
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers = {key.lower(): value for key, value in scope.get("headers", [])}
+        authorization = headers.get(b"authorization", b"").decode("latin-1")
+        expected = f"Bearer {self.expected_token}"
+        valid = bool(self.expected_token) and hmac.compare_digest(authorization, expected)
+        if not valid:
+            body = b'{"error":"unauthorized"}'
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [
+                        (b"content-type", b"application/json"),
+                        (b"www-authenticate", b"Bearer"),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self.app(scope, receive, send)
 
 
 def create_server():
@@ -206,8 +280,24 @@ def create_server():
             "The MCP SDK is not installed. Run: python3 -m pip install -r requirements.txt"
         ) from exc
 
-    server = FastMCP("us-marketing-event-hunter")
+    _configure_database_module()
+    import db
 
+    db.init_db()
+    db.recover_running_scan_jobs()
+    return _register_tools(
+        FastMCP(
+            "us-marketing-event-hunter",
+            host="0.0.0.0",
+            port=PORT,
+            streamable_http_path="/mcp",
+            stateless_http=True,
+            json_response=True,
+        )
+    )
+
+
+def _register_tools(server: Any) -> Any:
     @server.tool()
     def get_database_status() -> str:
         """Return SQLite row counts and the database path."""
@@ -238,25 +328,20 @@ def create_server():
         """List recent additions, removals, metadata changes, and errors."""
         return recent_changes(limit)
 
-    @server.tool()
-    def discover_conferences() -> str:
-        """Fetch configured marketing/retail/CPG directories on demand.
+    @server.tool(name="start_scan")
+    def start_scan_tool(with_aggregators: bool = False) -> str:
+        """Start a background scan and return its job ID immediately."""
+        return start_scan(with_aggregators)
 
-        This tool never runs from the scheduled refresh. It fetches only the
-        known source URLs in config/discovery.yml, rejects academic and
-        incomplete/non-U.S. candidates, and stores verified upcoming events.
-        """
-        return discover_new_events()
+    @server.tool(name="get_scan_status")
+    def get_scan_status_tool(job_id: str) -> str:
+        """Return the full status row for a background scan job."""
+        return get_scan_status(job_id)
 
-    @server.tool()
-    def refresh_event_data() -> str:
-        """Refresh tracked speaker and exhibitor pages without discovery."""
-        return refresh_scraper()
-
-    @server.tool()
-    def open_dashboard() -> str:
-        """Regenerate and open the self-contained read-only dashboard."""
-        return _open_dashboard()
+    @server.tool(name="get_dashboard_url")
+    def get_dashboard_url_tool() -> str:
+        """Return the hosted dashboard URL configured for this deployment."""
+        return get_dashboard_url()
 
     @server.tool()
     def export_event_workbook(output_path: str | None = None) -> str:
@@ -266,5 +351,31 @@ def create_server():
     return server
 
 
+def create_http_app() -> Any:
+    """Create the authenticated Streamable HTTP ASGI app for Render."""
+    server = create_server()
+    http_factory = getattr(server, "streamable_http_app", None)
+    if not callable(http_factory):
+        raise RuntimeError(
+            "Installed MCP SDK does not expose FastMCP.streamable_http_app(); "
+            "upgrade the MCP SDK before starting HTTP transport."
+        )
+    return BearerTokenMiddleware(http_factory())
+
+
+app = create_http_app() if MCP_TRANSPORT != "stdio" else None
+
+
+def run_http() -> None:
+    try:
+        import uvicorn
+    except ImportError as exc:  # pragma: no cover - deployment configuration error
+        raise RuntimeError("HTTP transport requires uvicorn in requirements.txt") from exc
+    uvicorn.run(create_http_app(), host="0.0.0.0", port=PORT, lifespan="on")
+
+
 if __name__ == "__main__":
-    create_server().run()
+    if MCP_TRANSPORT == "stdio":
+        create_server().run(transport="stdio")
+    else:
+        run_http()

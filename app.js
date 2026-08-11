@@ -1,7 +1,7 @@
 let events = window.__EVENT_HUNTER_EVENTS__ || [];
 const snapshotSummary = window.__EVENT_HUNTER_SUMMARY__ || {};
 
-const state = { query: "", quick: "all", region: "all", type: "all", sort: "date", range: "since_last_sync", view: "events", eventPage: 0 };
+const state = { query: "", region: "all", type: "all", sort: "date", range: "since_last_sync", view: "events", eventPage: 0 };
 const eventPageSize = 20;
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#039;", '"': "&quot;" }[char]));
@@ -10,7 +10,7 @@ function updateSnapshotSummary() {
   const eventCount = Number(snapshotSummary.events_calendar_rows) || events.length;
   const speakerCount = Number(snapshotSummary.active_speakers) || 0;
   const exhibitorCount = Number(snapshotSummary.active_exhibitors) || 0;
-  $("#agent-status-detail").textContent = `Upcoming U.S. events · ${eventCount} Events Calendar rows logged`;
+  $("#agent-status-detail").textContent = `Updated ${snapshotSummary.generated_at_display || "recently"}`;
   $("#workbook-event-count").textContent = eventCount;
   $("#workbook-speaker-count").textContent = speakerCount;
   $("#workbook-exhibitor-count").textContent = exhibitorCount;
@@ -63,9 +63,8 @@ function renderEvents() {
   let visible = events.filter((event) => {
     const haystack = [event.name, event.type, event.location, event.region, ...event.speakers.flatMap((speaker) => [speaker.name, speaker.role])].join(" ").toLowerCase();
     const matchesQuery = haystack.includes(state.query.toLowerCase());
-    const matchesQuick = state.quick === "all" || (state.quick === "shortlist" && event.shortlisted) || (state.quick === "upcoming" && ["Aug", "Sep", "Oct", "Nov"].includes(event.month));
     const matchesRange = matchesEventRange(event);
-    return matchesQuery && matchesQuick && matchesRange && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
+    return matchesQuery && matchesRange && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
   });
   if (state.sort === "name") visible.sort((a, b) => a.name.localeCompare(b.name));
   if (state.sort === "date") visible.sort((a, b) => {
@@ -104,7 +103,8 @@ function renderEvents() {
 function eventRow(event, rank = 1) {
   const tierClass = rank <= 7 ? "tier-top" : rank <= 14 ? "tier-mid" : "tier-low";
   const speakerCount = Number(event.speakerCount) || (event.speakers || []).length;
-  return `<article class="event-row ${tierClass}" data-event-id="${event.id}" role="listitem"><div class="event-rank-block"><span class="event-rank">${rank}</span><button class="favorite-button ${event.shortlisted ? "active" : ""}" data-favorite="${event.id}" type="button" aria-label="${event.shortlisted ? "Remove from shortlist" : "Add to shortlist"}">${event.shortlisted ? "★" : "☆"}</button></div><div class="event-main"><div class="event-kicker"><span class="source-badge">Event database</span><span>${escapeHtml(event.type)}</span></div><h3 class="event-title">${escapeHtml(event.name)}</h3><p class="event-subtitle">${escapeHtml(event.date)} · ${escapeHtml(event.location)}</p><p class="event-detail"><span class="status-dot"></span>${speakerCount} speakers · Verified ${escapeHtml(event.verified)}</p></div><button class="event-action" type="button">Open event ↗</button></article>`;
+  const speakerSummary = event.speakerSummary || `${speakerCount} speakers`;
+  return `<article class="event-row ${tierClass}" data-event-id="${event.id}" role="listitem"><div class="event-rank-block"><span class="event-rank">${rank}</span><button class="favorite-button ${event.shortlisted ? "active" : ""}" data-favorite="${event.id}" type="button" aria-label="${event.shortlisted ? "Remove from shortlist" : "Add to shortlist"}">${event.shortlisted ? "★" : "☆"}</button></div><div class="event-main"><div class="event-kicker"><span class="source-badge">Event database</span><span>${escapeHtml(event.type)}</span></div><h3 class="event-title">${escapeHtml(event.name)}</h3><p class="event-subtitle">${escapeHtml(event.date)} · ${escapeHtml(event.location)}</p><p class="event-detail"><span class="status-dot"></span>${escapeHtml(speakerSummary)} · Verified ${escapeHtml(event.verified)}</p></div><button class="event-action" type="button">Open event ↗</button></article>`;
 }
 
 function renderShortlist() {
@@ -118,7 +118,7 @@ function renderShortlist() {
 }
 
 function compactEventMarkup(event) {
-  return `<button class="compact-event" data-event-id="${event.id}" type="button"><span class="event-logo">${event.logo}</span><span class="compact-event-copy"><strong>${escapeHtml(event.name)}</strong><small>${event.date} · ${event.location}</small></span><span class="compact-event-speakers">${event.speakerCount} speakers</span><span class="compact-event-arrow">→</span></button>`;
+  return `<button class="compact-event" data-event-id="${event.id}" type="button"><span class="event-logo">${event.logo}</span><span class="compact-event-copy"><strong>${escapeHtml(event.name)}</strong><small>${event.date} · ${event.location}</small></span><span class="compact-event-speakers">${escapeHtml(event.speakerSummary || `${event.speakerCount} speakers`)}</span><span class="compact-event-arrow">→</span></button>`;
 }
 
 function renderShortlistView() {
@@ -158,6 +158,15 @@ function openDrawer(id) {
   const event = events.find((item) => item.id === id);
   const speakers = event.speakers.map((speaker) => `<div class="speaker-card"><span class="speaker-avatar">${speaker.initials}</span><div><strong>${escapeHtml(speaker.name)}</strong><small>${escapeHtml(speaker.role)}</small></div><a href="https://www.linkedin.com" target="_blank" rel="noreferrer" aria-label="View speaker profile">↗</a></div>`).join("");
   $("#drawer-content").innerHTML = `<div class="drawer-hero"><span class="event-logo">${event.logo}</span><div><h2 id="drawer-title">${escapeHtml(event.name)}</h2><p>${event.date} · ${event.location}</p></div></div><div class="drawer-actions"><a href="${event.website}" target="_blank" rel="noreferrer">Visit event website ↗</a><button id="drawer-shortlist" type="button">${event.shortlisted ? "★ Shortlisted" : "☆ Add to shortlist"}</button></div><section class="detail-section"><h3>Why it’s on your radar</h3><p class="detail-copy">${escapeHtml(event.description)}</p></section><section class="detail-section"><h3>Event information</h3><div class="detail-grid"><div><span>Audience</span><strong>${escapeHtml(event.audience)}</strong></div><div><span>Estimated size</span><strong>${event.size}</strong></div><div><span>Event type</span><strong>${event.type}</strong></div><div><span>Sponsorship</span><strong>${event.sponsorship}</strong></div></div></section><section class="detail-section"><h3>Speaker lineup · ${event.speakerCount} confirmed</h3><div class="speaker-cards">${speakers}</div></section><section class="detail-section"><h3>Source</h3><a class="source-link" href="${event.website}" target="_blank" rel="noreferrer">${event.website.replace("https://", "").replace("www.", "").split("/")[0]} ↗</a><p class="detail-copy" style="margin-top:7px">Last verified ${event.verified}</p></section>`;
+  const speakerSection = Array.from(document.querySelectorAll(".detail-section")).find((section) => section.querySelector("h3")?.textContent.startsWith("Speaker lineup"));
+  if (speakerSection) {
+    speakerSection.querySelector("h3").textContent = event.speakerSummary || `${event.speakerCount} speakers`;
+    if (!event.speakers.length) {
+      speakerSection.querySelector(".speaker-cards").outerHTML = event.speakerSummary === "Speaker list not yet published"
+        ? `<p class="detail-copy">Speaker list not yet published.</p>`
+        : `<p class="detail-copy">0 speakers parsed from the published source.</p>`;
+    }
+  }
   $("#drawer-shortlist").addEventListener("click", () => { event.shortlisted = !event.shortlisted; renderEvents(); renderShortlist(); openDrawer(event.id); showToast(event.shortlisted ? "Added to your shortlist" : "Removed from your shortlist"); });
   $("#drawer-backdrop").hidden = false; $("#event-drawer").classList.add("open"); $("#event-drawer").setAttribute("aria-hidden", "false");
 }
@@ -167,7 +176,6 @@ let toastTimer;
 function showToast(message) { const toast = $("#toast"); toast.textContent = message; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2500); }
 
 $("#search-input").addEventListener("input", (event) => { state.query = event.target.value.trim(); state.eventPage = 0; renderEvents(); });
-document.querySelectorAll(".filter-chip").forEach((button) => button.addEventListener("click", () => { document.querySelectorAll(".filter-chip").forEach((item) => item.classList.remove("active")); const selected = button.dataset.filter === state.quick ? "all" : button.dataset.filter; state.quick = selected; state.eventPage = 0; document.querySelector(`.filter-chip[data-filter="${selected}"]`).classList.add("active"); renderEvents(); }));
 $("#sort-filter").addEventListener("change", (event) => { state.sort = event.target.value; state.eventPage = 0; renderEvents(); });
 $("#range-filter").addEventListener("change", (event) => {
   state.range = event.target.value;
@@ -178,13 +186,12 @@ $("#range-filter").addEventListener("change", (event) => {
 });
 $("#events-prev").addEventListener("click", () => { if (state.eventPage > 0) { state.eventPage -= 1; renderEvents(); } });
 $("#events-next").addEventListener("click", () => { state.eventPage += 1; renderEvents(); });
-$("#close-drawer").addEventListener("click", closeDrawer); $("#drawer-backdrop").addEventListener("click", closeDrawer); document.addEventListener("keydown", (event) => { if (event.key === "Escape") { closeDrawer(); closeResearchRun(); } });
+$("#close-drawer").addEventListener("click", closeDrawer); $("#drawer-backdrop").addEventListener("click", closeDrawer); document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
 
 function setView(view) {
   state.view = view;
   document.querySelectorAll(".view-panel").forEach((panel) => { panel.hidden = panel.id !== `${view}-view`; });
   document.querySelectorAll(".main-nav [data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-  $(".breadcrumb strong").textContent = view === "shortlist" ? "Shortlist" : view.charAt(0).toUpperCase() + view.slice(1);
   if (view === "shortlist") renderShortlistView();
   if (view === "calendar") {
     calendarCursor = currentMonthCursor();
@@ -199,43 +206,6 @@ $("#calendar-next").addEventListener("click", () => { calendarCursor = new Date(
 $("#calendar-today").addEventListener("click", () => { calendarCursor = currentMonthCursor(); renderCalendar(); });
 $("#shortlist-export").addEventListener("click", () => showToast("Run export_xlsx.py to create the full workbook"));
 
-let runTimers = [];
-function clearRunTimers() { runTimers.forEach((timer) => clearTimeout(timer)); runTimers = []; }
-function closeResearchRun() { clearRunTimers(); $("#run-backdrop").hidden = true; $(".run-panel").classList.remove("finished"); }
-function resetResearchRun(query) {
-  clearRunTimers();
-  $(".run-panel").classList.remove("finished");
-  $("#run-query").textContent = query;
-  const rangeSelect = $("#range-filter");
-  $("#run-range").textContent = `Event range: ${rangeSelect.options[rangeSelect.selectedIndex].text}`;
-  $("#run-footer-status").textContent = "Preparing the local UI preview...";
-  $("#cancel-run").textContent = "Cancel";
-  document.querySelectorAll(".run-step").forEach((step) => { step.classList.remove("active", "complete"); step.querySelector(".step-state").textContent = "Waiting"; });
-}
-function startDemoResearch() {
-  const query = $("#brief-input").value.trim() || "Upcoming U.S. events and public speaker lineups";
-  resetResearchRun(query);
-  $("#run-backdrop").hidden = false;
-  const steps = Array.from(document.querySelectorAll(".run-step"));
-  const stepNames = ["Reviewing event records...", "Reading event details...", "Reviewing speaker data...", "Organizing the local view..."];
-  steps.forEach((step, index) => {
-    runTimers.push(setTimeout(() => {
-      if (index > 0) { steps[index - 1].classList.remove("active"); steps[index - 1].classList.add("complete"); steps[index - 1].querySelector(".step-state").textContent = "Done"; }
-      step.classList.add("active"); step.querySelector(".step-state").textContent = "Running"; $("#run-footer-status").textContent = stepNames[index];
-    }, index * 900));
-  });
-  runTimers.push(setTimeout(() => {
-    const lastStep = steps[steps.length - 1];
-    lastStep.classList.remove("active"); lastStep.classList.add("complete"); lastStep.querySelector(".step-state").textContent = "Done";
-    const speakerTotal = events.reduce((sum, event) => sum + event.speakerCount, 0);
-    $(".run-panel").classList.add("finished"); $("#run-footer-status").textContent = `Preview complete: ${events.length} events and ${speakerTotal} speakers.`; $("#cancel-run").textContent = "View results";
-    $("#agent-status-title").textContent = "Snapshot ready"; $("#agent-status-detail").textContent = `${events.length} events · read-only local view`;
-    showToast(`${events.length} events are ready in the static UI`);
-    runTimers.push(setTimeout(closeResearchRun, 1300));
-  }, steps.length * 900 + 650));
-}
-$("#run-agent").addEventListener("click", startDemoResearch);
-$("#cancel-run").addEventListener("click", closeResearchRun);
 $("#export-button").addEventListener("click", () => showToast("Run export_xlsx.py for the full evidence workbook"));
 updateSnapshotSummary();
 renderEvents(); renderShortlist();

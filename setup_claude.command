@@ -33,6 +33,7 @@ config_path.write_text(
                 "event-hunter": {
                     "command": str(project_dir / ".venv" / "bin" / "python3"),
                     "args": ["scraper/mcp_server.py"],
+                    "env": {"MCP_TRANSPORT": "stdio"},
                 }
             }
         },
@@ -47,5 +48,5 @@ PY
 
 echo
 echo "Setup complete. Double-click start_claude.command to open Claude Code."
-echo "Inside Claude Code, try: Open the dashboard."
+echo "Inside Claude Code, try: Return the dashboard URL."
 read -r "REPLY?Press Return to close..."

@@ -18,7 +18,7 @@ the Python and Playwright commands.
 ## Prompts to use in Claude Code
 
 ```text
-Open the dashboard.
+Return the dashboard URL.
 ```
 
 After setup, these shortcuts are also available inside Claude Code:
@@ -29,29 +29,31 @@ After setup, these shortcuts are also available inside Claude Code:
 /dashboard
 ```
 
-`/scan` refreshes tracked event pages, `/discover` searches the configured
-marketing and CPG directories for new candidates, and `/dashboard` opens the
-latest workbook-backed dashboard.
+`/scan` starts a tracked-event scan, `/discover` starts a directory-backed
+discovery scan, and `/dashboard` returns the latest workbook-backed dashboard
+URL. Each scan runs asynchronously; Claude should poll its job status before
+reporting completion.
 
 ```text
-Refresh the tracked event data, export the workbook, and open the dashboard.
+Start a tracked-event scan, wait for completion, export the workbook, and return the dashboard URL.
 ```
 
 ```text
-Discover new U.S. marketing, retail, and CPG conferences, export the workbook, and open the dashboard.
+Start a discovery scan for new U.S. marketing, retail, and CPG conferences, wait for completion, and return the dashboard URL.
 ```
 
-The scraper writes its local SQLite database, `Event Hunter.xlsx`, and
-`dashboard.html` inside the project folder. The dashboard displays the counts
-from the same exported data state.
+The local scraper writes its SQLite database, `Event Hunter.xlsx`, and
+`dashboard.html` inside the project folder. A Render deployment writes these
+to its persistent `/data` disk and returns the configured `DASHBOARD_URL`.
 
 ## What this is—and is not
 
-This is a local Claude Code integration. The MCP bridge runs on the same Mac
-as Claude Code and can open the local dashboard in that Mac's default browser.
-Claude's hosted website cannot execute this local Python process or open a
-local file directly. Supporting the hosted website would require deploying a
-remote, authenticated MCP server over HTTPS.
+This package supports both local Claude Code (stdio) and claude.ai (remote
+HTTPS Streamable HTTP). For claude.ai, deploy the Docker service from
+`render.yaml`, set `MCP_TOKEN` and `DASHBOARD_URL`, and add the public `/mcp`
+URL as a custom connector. If the connector dialog requires OAuth rather than
+a bearer header, the bearer middleware must be replaced with the MCP OAuth
+authorization flow; that remains a known open item.
 
 ## Troubleshooting
 
