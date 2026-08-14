@@ -271,6 +271,69 @@ class BearerTokenMiddleware:
         await self.app(scope, receive, send)
 
 
+class DashboardMiddleware:
+    """Serve the generated dashboard without exposing the MCP endpoint."""
+
+    def __init__(self, app: Any, dashboard_path: Path) -> None:
+        self.app = app
+        self.dashboard_path = dashboard_path
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope.get("path") != "/dashboard.html":
+            await self.app(scope, receive, send)
+            return
+
+        if scope.get("method") not in {"GET", "HEAD"}:
+            body = b"Method Not Allowed"
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 405,
+                    "headers": [
+                        (b"content-type", b"text/plain; charset=utf-8"),
+                        (b"allow", b"GET, HEAD"),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        dashboard_path = self.dashboard_path
+        if not dashboard_path.exists():
+            try:
+                dashboard_path = _dashboard_path()
+            except Exception:
+                logger.exception("Could not generate the dashboard for an HTTP request")
+                body = b"Dashboard unavailable"
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 503,
+                        "headers": [
+                            (b"content-type", b"text/plain; charset=utf-8"),
+                            (b"content-length", str(len(body)).encode("ascii")),
+                        ],
+                    }
+                )
+                await send({"type": "http.response.body", "body": body})
+                return
+
+        body = dashboard_path.read_bytes()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [
+                    (b"content-type", b"text/html; charset=utf-8"),
+                    (b"cache-control", b"no-store"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"" if scope["method"] == "HEAD" else body})
+
+
 def create_server():
     """Build the FastMCP server and register the public tools."""
     try:
@@ -360,7 +423,12 @@ def create_http_app() -> Any:
             "Installed MCP SDK does not expose FastMCP.streamable_http_app(); "
             "upgrade the MCP SDK before starting HTTP transport."
         )
-    return BearerTokenMiddleware(http_factory())
+    # Keep MCP protected while making the read-only dashboard directly
+    # viewable from the configured Render URL.
+    return DashboardMiddleware(
+        BearerTokenMiddleware(http_factory()),
+        DEFAULT_DASHBOARD_PATH,
+    )
 
 
 app = create_http_app() if MCP_TRANSPORT != "stdio" else None

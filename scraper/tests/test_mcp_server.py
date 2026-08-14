@@ -90,6 +90,31 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(missing[0]["status"], 401)
         self.assertEqual(wrong[0]["status"], 401)
 
+    def test_dashboard_route_is_viewable_without_mcp_token(self):
+        dashboard_path = Path(self.temp_dir.name) / "dashboard.html"
+        dashboard_path.write_text("<html><body>Event Hunter</body></html>", encoding="utf-8")
+
+        async def downstream(scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def invoke(path):
+            messages = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                messages.append(message)
+
+            scope = {"type": "http", "method": "GET", "path": path, "headers": []}
+            await mcp_server.DashboardMiddleware(downstream, dashboard_path)(scope, receive, send)
+            return messages
+
+        messages = asyncio.run(invoke("/dashboard.html"))
+        self.assertEqual(messages[0]["status"], 200)
+        self.assertEqual(messages[1]["body"], b"<html><body>Event Hunter</body></html>")
+
 
 if __name__ == "__main__":
     unittest.main()

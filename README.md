@@ -88,8 +88,9 @@ MCP_TRANSPORT=http MCP_TOKEN=replace-me PORT=8000 python3 scraper/mcp_server.py
 ```
 
 The HTTP transport exposes the Streamable HTTP endpoint at `/mcp` and requires
-`Authorization: Bearer <MCP_TOKEN>`. `get_dashboard_url()` returns the value of
-`DASHBOARD_URL`, normally the public Vercel URL for the static dashboard.
+`Authorization: Bearer <MCP_TOKEN>`. The generated read-only dashboard is
+served publicly at `/dashboard.html`; `get_dashboard_url()` returns the value
+of `DASHBOARD_URL`, normally the Render URL ending in `/dashboard.html`.
 
 Render deployment is described in `render.yaml` and uses the `Dockerfile` so
 Playwright's Chromium system dependencies are installed reliably. Set
@@ -99,9 +100,9 @@ never commit the token. The persistent disk is mounted at `/data`, with
 
 Render's free tier spins down when idle. That adds cold-start latency and can
 kill an in-flight background scan, so reliable operation requires a paid
-always-on instance. The static dashboard file is generated on the Render disk;
-to keep a Vercel dashboard current, add a separate publish/sync step that
-copies the generated file into the Vercel project or another static host.
+always-on instance. The dashboard is generated on the Render disk after each
+scan and served by the same service; a separate Vercel publish/sync step is
+not required when `DASHBOARD_URL` points to Render.
 
 The bearer-token middleware is intentionally small. If claude.ai's custom
 connector dialog requires full OAuth rather than a bearer header, replace it
