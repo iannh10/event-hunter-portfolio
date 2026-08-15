@@ -50,10 +50,11 @@ to its persistent `/data` disk and returns the configured `DASHBOARD_URL`.
 
 This package supports both local Claude Code (stdio) and claude.ai (remote
 HTTPS Streamable HTTP). For claude.ai, deploy the Docker service from
-`render.yaml`, set `MCP_TOKEN` and `DASHBOARD_URL`, and add the public `/mcp`
-URL as a custom connector. If the connector dialog requires OAuth rather than
-a bearer header, the bearer middleware must be replaced with the MCP OAuth
-authorization flow; that remains a known open item.
+`render.yaml`, set `MCP_TOKEN`, `MCP_PUBLIC_URL`, `MCP_OAUTH_USERNAME`,
+`MCP_OAUTH_PASSWORD`, and `DASHBOARD_URL`, then add the public `/mcp` URL as a
+custom connector. Claude completes the MCP OAuth flow through the Event Hunter
+sign-in page. OAuth state is stored in the SQLite database on Render's `/data`
+disk.
 
 ## Troubleshooting
 

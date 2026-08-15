@@ -87,16 +87,31 @@ MCP_TRANSPORT=stdio python3 scraper/mcp_server.py  # local Claude Code
 MCP_TRANSPORT=http MCP_TOKEN=replace-me PORT=8000 python3 scraper/mcp_server.py
 ```
 
-The HTTP transport exposes the Streamable HTTP endpoint at `/mcp` and requires
-`Authorization: Bearer <MCP_TOKEN>`. The generated read-only dashboard is
-served publicly at `/dashboard.html`; `get_dashboard_url()` returns the value
-of `DASHBOARD_URL`, normally the Render URL ending in `/dashboard.html`.
+The HTTP transport exposes the Streamable HTTP endpoint at `/mcp`. It accepts
+the static `Authorization: Bearer <MCP_TOKEN>` path for Claude Code and also
+implements MCP-compatible OAuth (Dynamic Client Registration, S256 PKCE,
+authorization-code exchange, and refresh tokens) for claude.ai custom
+connectors. The generated read-only dashboard is served publicly at
+`/dashboard.html`; `get_dashboard_url()` returns the value of `DASHBOARD_URL`,
+normally the Render URL ending in `/dashboard.html`.
 
 Render deployment is described in `render.yaml` and uses the `Dockerfile` so
-Playwright's Chromium system dependencies are installed reliably. Set
-`MCP_TOKEN` and `DASHBOARD_URL` as secrets/configuration values in Render;
-never commit the token. The persistent disk is mounted at `/data`, with
-`DB_PATH=/data/conferences.db`.
+Playwright's Chromium system dependencies are installed reliably. Set these
+values in Render, and never commit the passwords or tokens:
+
+```text
+MCP_TOKEN=<long random token for Claude Code>
+MCP_PUBLIC_URL=https://event-hunter-remote-mcp.onrender.com
+MCP_OAUTH_USERNAME=<your sign-in username>
+MCP_OAUTH_PASSWORD=<strong sign-in password>
+DASHBOARD_URL=https://event-hunter-remote-mcp.onrender.com/dashboard.html
+```
+
+`MCP_PUBLIC_URL` must be the service origin without `/mcp`. The OAuth username
+and password are the credentials shown in the Event Hunter sign-in page when
+Claude connects. OAuth clients, authorization codes, access tokens, and
+refresh tokens are stored in SQLite on the persistent disk. The persistent
+disk is mounted at `/data`, with `DB_PATH=/data/conferences.db`.
 
 Render's free tier spins down when idle. That adds cold-start latency and can
 kill an in-flight background scan, so reliable operation requires a paid
@@ -104,10 +119,12 @@ always-on instance. The dashboard is generated on the Render disk after each
 scan and served by the same service; a separate Vercel publish/sync step is
 not required when `DASHBOARD_URL` points to Render.
 
-The bearer-token middleware is intentionally small. If claude.ai's custom
-connector dialog requires full OAuth rather than a bearer header, replace it
-with the MCP specification's OAuth authorization flow. That is a known open
-item, not implemented by guessing at the provider's requirements.
+For claude.ai, add `https://event-hunter-remote-mcp.onrender.com/mcp` under
+Customize > Connectors > Add custom connector. Claude discovers the OAuth
+endpoints from the MCP protected-resource metadata, registers its client,
+opens the Event Hunter sign-in page, and returns to Claude's callback URL.
+After deployment, remove and re-add an earlier failed connector so Claude
+does not reuse cached discovery metadata.
 
 ## Portable handoff
 

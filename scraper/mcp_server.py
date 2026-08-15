@@ -3,16 +3,22 @@
 
 from __future__ import annotations
 
+import base64
 import hmac
+import hashlib
+import html
 import json
 import logging
 import os
+import secrets
 import sqlite3
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 
 # The MCP entrypoint lives under scraper/, but the project data and canonical
@@ -39,6 +45,13 @@ PORT = int(os.getenv("PORT", "8000"))
 MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").casefold()
 _TABLES = {"events", "speakers", "exhibitors", "change_log", "jobs"}
 logger = logging.getLogger("event_hunter.mcp")
+
+OAUTH_SCOPE = "mcp:tools"
+OAUTH_OFFLINE_SCOPE = "offline_access"
+OAUTH_ALLOWED_SCOPES = {OAUTH_SCOPE, OAUTH_OFFLINE_SCOPE}
+OAUTH_AUTH_CODE_TTL = 300
+OAUTH_ACCESS_TOKEN_TTL = 3600
+OAUTH_REFRESH_TOKEN_TTL = 30 * 24 * 60 * 60
 
 
 def _json(value: Any) -> str:
@@ -237,6 +250,592 @@ def export_workbook(output_path: str | None = None) -> str:
     return _json(_refresh_artifacts(output_path))
 
 
+def _mcp_public_url() -> str:
+    """Return the public origin used in OAuth discovery documents."""
+    configured = os.getenv("MCP_PUBLIC_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+
+    dashboard_url = os.getenv("DASHBOARD_URL", "").strip()
+    parsed = urlsplit(dashboard_url)
+    if parsed.scheme and parsed.netloc:
+        path = parsed.path
+        if path.endswith("/dashboard.html"):
+            path = path[: -len("/dashboard.html")]
+        return urlunsplit((parsed.scheme, parsed.netloc, path.rstrip("/"), "", "")).rstrip("/")
+
+    return f"http://localhost:{PORT}"
+
+
+def _mcp_resource_url() -> str:
+    return f"{_mcp_public_url()}/mcp"
+
+
+def _protected_resource_metadata_url() -> str:
+    return f"{_mcp_public_url()}/.well-known/oauth-protected-resource/mcp"
+
+
+def _oauth_now() -> int:
+    return int(time.time())
+
+
+def _oauth_hash(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _pkce_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _oauth_scopes(value: str | None) -> list[str]:
+    requested = value.split() if value else [OAUTH_SCOPE]
+    return list(dict.fromkeys(requested))
+
+
+def _oauth_scope_is_valid(value: str | None) -> bool:
+    return bool(value) and set(_oauth_scopes(value)).issubset(OAUTH_ALLOWED_SCOPES)
+
+
+def _oauth_client(client_id: str) -> dict[str, Any] | None:
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM oauth_clients WHERE client_id = ?", (client_id,)
+        ).fetchone()
+    if row is None:
+        return None
+    client = dict(row)
+    try:
+        client["redirect_uris"] = json.loads(client["redirect_uris"])
+        client["grant_types"] = json.loads(client["grant_types"])
+        client["response_types"] = json.loads(client["response_types"])
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return client
+
+
+def _redirect_uri_matches(requested: str, registered_uris: Iterable[str]) -> bool:
+    """Match exact web redirects and port-agnostic Claude Code loopback redirects."""
+    requested_parts = urlsplit(requested)
+    if requested_parts.fragment or not requested_parts.scheme or not requested_parts.netloc:
+        return False
+
+    for registered in registered_uris:
+        if requested == registered:
+            return True
+        registered_parts = urlsplit(str(registered))
+        if (
+            requested_parts.scheme == registered_parts.scheme == "http"
+            and requested_parts.hostname in {"localhost", "127.0.0.1"}
+            and requested_parts.hostname == registered_parts.hostname
+            and requested_parts.path == registered_parts.path
+            and requested_parts.query == registered_parts.query
+        ):
+            # Claude Code uses an ephemeral loopback port.  The registration
+            # contains the same loopback path without that runtime port.
+            return True
+    return False
+
+
+def _oauth_authorization_server_metadata() -> dict[str, Any]:
+    issuer = _mcp_public_url()
+    return {
+        "issuer": issuer,
+        "authorization_endpoint": f"{issuer}/oauth/authorize",
+        "token_endpoint": f"{issuer}/oauth/token",
+        "registration_endpoint": f"{issuer}/oauth/register",
+        "scopes_supported": [OAUTH_SCOPE, OAUTH_OFFLINE_SCOPE],
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "token_endpoint_auth_methods_supported": [
+            "none",
+            "client_secret_post",
+            "client_secret_basic",
+        ],
+        "code_challenge_methods_supported": ["S256"],
+    }
+
+
+def _oauth_protected_resource_metadata() -> dict[str, Any]:
+    return {
+        "resource": _mcp_resource_url(),
+        "authorization_servers": [_mcp_public_url()],
+        "bearer_methods_supported": ["header"],
+        "scopes_supported": [OAUTH_SCOPE],
+    }
+
+
+async def _send_asgi_response(
+    send: Any,
+    status: int,
+    body: bytes,
+    content_type: str = "application/json",
+    extra_headers: Iterable[tuple[bytes, bytes]] = (),
+) -> None:
+    headers = [
+        (b"content-type", content_type.encode("ascii")),
+        (b"cache-control", b"no-store"),
+        (b"content-length", str(len(body)).encode("ascii")),
+        *extra_headers,
+    ]
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": body})
+
+
+async def _send_json_response(send: Any, status: int, payload: dict[str, Any]) -> None:
+    await _send_asgi_response(send, status, _json(payload).encode("utf-8"))
+
+
+def _oauth_error_payload(error: str, description: str) -> dict[str, str]:
+    return {"error": error, "error_description": description}
+
+
+async def _send_oauth_error(send: Any, status: int, error: str, description: str) -> None:
+    await _send_json_response(send, status, _oauth_error_payload(error, description))
+
+
+async def _read_body(receive: Any) -> bytes:
+    chunks: list[bytes] = []
+    while True:
+        message = await receive()
+        if message.get("type") != "http.request":
+            continue
+        chunks.append(message.get("body", b""))
+        if not message.get("more_body", False):
+            return b"".join(chunks)
+
+
+def _scope_params(scope: dict[str, Any]) -> dict[str, str]:
+    raw = scope.get("query_string", b"").decode("utf-8", "replace")
+    return {key: values[-1] for key, values in parse_qs(raw, keep_blank_values=True).items()}
+
+
+def _form_params(body: bytes) -> dict[str, str]:
+    raw = body.decode("utf-8", "replace")
+    return {key: values[-1] for key, values in parse_qs(raw, keep_blank_values=True).items()}
+
+
+def _request_headers(scope: dict[str, Any]) -> dict[bytes, bytes]:
+    return {key.lower(): value for key, value in scope.get("headers", [])}
+
+
+def _client_credentials(scope: dict[str, Any], params: dict[str, str]) -> tuple[str | None, str | None]:
+    headers = _request_headers(scope)
+    authorization = headers.get(b"authorization", b"").decode("latin-1")
+    if authorization.startswith("Basic "):
+        try:
+            decoded = base64.b64decode(authorization[6:], validate=True).decode("utf-8")
+            client_id, client_secret = decoded.split(":", 1)
+            return client_id, client_secret
+        except (ValueError, UnicodeDecodeError, base64.binascii.Error):
+            return None, None
+    return params.get("client_id"), params.get("client_secret")
+
+
+def _oauth_client_auth_valid(
+    client: dict[str, Any], client_id: str | None, client_secret: str | None
+) -> bool:
+    if not client_id or client_id != client.get("client_id"):
+        return False
+    auth_method = client.get("token_endpoint_auth_method", "none")
+    if auth_method == "none":
+        return client_secret in (None, "")
+    secret_hash = client.get("client_secret_hash")
+    return bool(secret_hash and client_secret and hmac.compare_digest(secret_hash, _oauth_hash(client_secret)))
+
+
+def _oauth_login_is_valid(username: str, password: str) -> bool:
+    configured_username = os.getenv("MCP_OAUTH_USERNAME", "event-hunter")
+    configured_password = os.getenv("MCP_OAUTH_PASSWORD", "")
+    return bool(configured_password) and hmac.compare_digest(username, configured_username) and hmac.compare_digest(
+        password, configured_password
+    )
+
+
+def _authorization_form(params: dict[str, str], error: str = "") -> str:
+    hidden = "".join(
+        f'<input type="hidden" name="{html.escape(key)}" value="{html.escape(value)}">'
+        for key, value in params.items()
+        if key not in {"username", "password", "consent"}
+    )
+    error_html = f'<p class="error">{html.escape(error)}</p>' if error else ""
+    client_name = html.escape(params.get("client_name", "Event Hunter"))
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in to Event Hunter</title>
+<style>body{{font-family:system-ui,sans-serif;max-width: thirtyrem;margin:4rem auto;padding:0 1.5rem;color:#1f2937}}
+main{{max-width: thirtyrem;border:1px solid #d1d5db;border-radius:12px;padding:2rem}}
+label{{display:block;margin:1rem 0 .35rem;font-weight:600}} input{{box-sizing:border-box;width:100%;padding:.7rem;border:1px solid #9ca3af;border-radius:6px;font-size:1rem}}
+button{{margin-top:1.5rem;padding:.7rem 1rem;border:0;border-radius:6px;background:#2f855a;color:white;font-weight:700;cursor:pointer}}
+.error{{color:#b91c1c;background:#fef2f2;padding:.7rem;border-radius:6px}}</style></head>
+<body><main><h1>Sign in to Event Hunter</h1><p>{client_name} is requesting access to the Event Hunter conference tools.</p>{error_html}
+<form method="post" action="/oauth/authorize">{hidden}
+<label for="username">Username</label><input id="username" name="username" autocomplete="username" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit" name="consent" value="allow">Allow access</button></form></main></body></html>"""
+
+
+def _oauth_row_token_valid(table: str, token: str, now: int | None = None) -> bool:
+    if table not in {"oauth_access_tokens", "oauth_refresh_tokens"}:
+        raise ValueError("unsupported OAuth token table")
+    _configure_database_module()
+    import db
+
+    try:
+        db.init_db()
+        with _connect() as conn:
+            row = conn.execute(
+                f"SELECT expires_at, revoked_at FROM {table} WHERE token_hash = ?",
+                (_oauth_hash(token),),
+            ).fetchone()
+    except (OSError, sqlite3.Error):
+        return False
+    return row is not None and not row["revoked_at"] and int(row["expires_at"]) > (now or _oauth_now())
+
+
+class OAuthMiddleware:
+    """MCP OAuth authorization server and discovery endpoints.
+
+    This intentionally keeps OAuth state in SQLite.  It supports Claude's
+    Dynamic Client Registration, authorization-code + S256 PKCE, and refresh
+    token flow while retaining the existing static bearer-token path.
+    """
+
+    WELL_KNOWN_RESOURCE_PATHS = {
+        "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/mcp",
+    }
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        method = scope.get("method", "GET")
+        if path in self.WELL_KNOWN_RESOURCE_PATHS and method == "GET":
+            await _send_json_response(send, 200, _oauth_protected_resource_metadata())
+            return
+        if path == "/.well-known/oauth-authorization-server" and method == "GET":
+            await _send_json_response(send, 200, _oauth_authorization_server_metadata())
+            return
+        if path == "/oauth/register":
+            await self._register(scope, receive, send)
+            return
+        if path == "/oauth/authorize":
+            await self._authorize(scope, receive, send)
+            return
+        if path == "/oauth/token":
+            await self._token(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+    async def _register(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("method") != "POST":
+            await _send_oauth_error(send, 405, "invalid_request", "Use POST for client registration")
+            return
+        try:
+            payload = json.loads((await _read_body(receive)).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            await _send_oauth_error(send, 400, "invalid_client_metadata", "Registration body must be JSON")
+            return
+
+        redirect_uris = payload.get("redirect_uris")
+        if not isinstance(redirect_uris, list) or not redirect_uris or not all(
+            isinstance(uri, str) and _redirect_uri_matches(uri, [uri]) for uri in redirect_uris
+        ):
+            await _send_oauth_error(send, 400, "invalid_client_metadata", "redirect_uris must contain valid URIs")
+            return
+
+        grant_types = payload.get("grant_types") or ["authorization_code"]
+        response_types = payload.get("response_types") or ["code"]
+        token_auth_method = payload.get("token_endpoint_auth_method") or "none"
+        if set(grant_types) - {"authorization_code", "refresh_token"}:
+            await _send_oauth_error(send, 400, "invalid_client_metadata", "Unsupported grant type")
+            return
+        if set(response_types) - {"code"} or token_auth_method not in {
+            "none",
+            "client_secret_post",
+            "client_secret_basic",
+        }:
+            await _send_oauth_error(send, 400, "invalid_client_metadata", "Unsupported client metadata")
+            return
+
+        client_id = f"ehc_{secrets.token_urlsafe(24)}"
+        client_secret = None if token_auth_method == "none" else secrets.token_urlsafe(32)
+        _configure_database_module()
+        import db
+
+        db.init_db()
+        with _connect() as conn:
+            conn.execute(
+                """INSERT INTO oauth_clients
+                   (client_id, client_secret_hash, client_name, redirect_uris,
+                    grant_types, response_types, token_endpoint_auth_method, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    client_id,
+                    _oauth_hash(client_secret) if client_secret else None,
+                    str(payload.get("client_name") or "Event Hunter"),
+                    json.dumps(redirect_uris),
+                    json.dumps(grant_types),
+                    json.dumps(response_types),
+                    token_auth_method,
+                    _oauth_now(),
+                ),
+            )
+            conn.commit()
+
+        response: dict[str, Any] = {
+            "client_id": client_id,
+            "client_id_issued_at": _oauth_now(),
+            "redirect_uris": redirect_uris,
+            "grant_types": grant_types,
+            "response_types": response_types,
+            "token_endpoint_auth_method": token_auth_method,
+        }
+        if client_secret:
+            response["client_secret"] = client_secret
+            response["client_secret_expires_at"] = 0
+        await _send_json_response(send, 201, response)
+
+    async def _authorize(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("method") == "GET":
+            params = _scope_params(scope)
+        elif scope.get("method") == "POST":
+            params = _form_params(await _read_body(receive))
+        else:
+            await _send_oauth_error(send, 405, "invalid_request", "Use GET or POST for authorization")
+            return
+
+        client_id = params.get("client_id", "")
+        client = _oauth_client(client_id)
+        redirect_uri = params.get("redirect_uri", "")
+        if client is None or not _redirect_uri_matches(redirect_uri, client["redirect_uris"]):
+            await _send_oauth_error(send, 400, "invalid_request", "Unknown client or redirect URI")
+            return
+
+        if params.get("response_type") != "code":
+            await self._redirect_or_error(send, redirect_uri, params, "unsupported_response_type", "Use response_type=code")
+            return
+        if params.get("code_challenge_method") != "S256" or not params.get("code_challenge"):
+            await self._redirect_or_error(send, redirect_uri, params, "invalid_request", "S256 PKCE is required")
+            return
+        requested_scope = " ".join(_oauth_scopes(params.get("scope")))
+        if not _oauth_scope_is_valid(requested_scope):
+            await self._redirect_or_error(send, redirect_uri, params, "invalid_scope", "Unsupported scope")
+            return
+        resource = params.get("resource") or _mcp_resource_url()
+        if resource != _mcp_resource_url():
+            await self._redirect_or_error(send, redirect_uri, params, "invalid_target", "Unknown protected resource")
+            return
+
+        if scope.get("method") == "GET":
+            params["scope"] = requested_scope
+            params["client_name"] = client.get("client_name") or "Event Hunter"
+            page = _authorization_form(params)
+            await _send_asgi_response(send, 200, page.encode("utf-8"), "text/html; charset=utf-8")
+            return
+
+        if params.get("consent") != "allow":
+            await self._redirect_or_error(send, redirect_uri, params, "access_denied", "Authorization was denied")
+            return
+        if not _oauth_login_is_valid(params.get("username", ""), params.get("password", "")):
+            page = _authorization_form(params, "The username or password was incorrect.")
+            await _send_asgi_response(send, 401, page.encode("utf-8"), "text/html; charset=utf-8")
+            return
+
+        code = secrets.token_urlsafe(32)
+        with _connect() as conn:
+            conn.execute(
+                """INSERT INTO oauth_authorization_codes
+                   (code_hash, client_id, redirect_uri, scope, code_challenge,
+                    code_challenge_method, username, resource, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    _oauth_hash(code),
+                    client_id,
+                    redirect_uri,
+                    requested_scope,
+                    params["code_challenge"],
+                    "S256",
+                    params["username"],
+                    resource,
+                    _oauth_now() + OAUTH_AUTH_CODE_TTL,
+                ),
+            )
+            conn.commit()
+
+        redirect_params = {"code": code}
+        if params.get("state"):
+            redirect_params["state"] = params["state"]
+        location = f"{redirect_uri}{'&' if '?' in redirect_uri else '?'}{urlencode(redirect_params)}"
+        await _send_asgi_response(
+            send,
+            302,
+            b"",
+            "text/plain; charset=utf-8",
+            [(b"location", location.encode("utf-8"))],
+        )
+
+    async def _redirect_or_error(
+        self, send: Any, redirect_uri: str, params: dict[str, str], error: str, description: str
+    ) -> None:
+        redirect_params = {"error": error}
+        if description:
+            redirect_params["error_description"] = description
+        if params.get("state"):
+            redirect_params["state"] = params["state"]
+        location = f"{redirect_uri}{'&' if '?' in redirect_uri else '?'}{urlencode(redirect_params)}"
+        await _send_asgi_response(
+            send,
+            302,
+            b"",
+            "text/plain; charset=utf-8",
+            [(b"location", location.encode("utf-8"))],
+        )
+
+    async def _token(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope.get("method") != "POST":
+            await _send_oauth_error(send, 405, "invalid_request", "Use POST for token exchange")
+            return
+        params = _form_params(await _read_body(receive))
+        client_id, client_secret = _client_credentials(scope, params)
+        client = _oauth_client(client_id or "")
+        if client is None or not _oauth_client_auth_valid(client, client_id, client_secret):
+            await _send_oauth_error(send, 401, "invalid_client", "Client authentication failed")
+            return
+
+        grant_type = params.get("grant_type")
+        if grant_type == "authorization_code":
+            await self._exchange_code(client, params, send)
+            return
+        if grant_type == "refresh_token":
+            await self._refresh_token(client, params, send)
+            return
+        await _send_oauth_error(send, 400, "unsupported_grant_type", "Unsupported grant type")
+
+    async def _exchange_code(self, client: dict[str, Any], params: dict[str, str], send: Any) -> None:
+        code = params.get("code", "")
+        verifier = params.get("code_verifier", "")
+        redirect_uri = params.get("redirect_uri", "")
+        if not code or not verifier or not redirect_uri:
+            await _send_oauth_error(send, 400, "invalid_grant", "Missing authorization code parameters")
+            return
+
+        _configure_database_module()
+        import db
+
+        db.init_db()
+        with _connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM oauth_authorization_codes WHERE code_hash = ?",
+                (_oauth_hash(code),),
+            ).fetchone()
+            if row is None or row["used_at"] or int(row["expires_at"]) <= _oauth_now():
+                await _send_oauth_error(send, 400, "invalid_grant", "Authorization code is invalid or expired")
+                return
+            if row["client_id"] != client["client_id"] or not _redirect_uri_matches(
+                redirect_uri, [row["redirect_uri"]]
+            ):
+                await _send_oauth_error(send, 400, "invalid_grant", "Authorization code does not match client")
+                return
+            if not hmac.compare_digest(row["code_challenge"], _pkce_challenge(verifier)):
+                await _send_oauth_error(send, 400, "invalid_grant", "PKCE verification failed")
+                return
+            conn.execute(
+                "UPDATE oauth_authorization_codes SET used_at = ? WHERE code_hash = ?",
+                (db.now_iso(), _oauth_hash(code)),
+            )
+            token_response = self._issue_tokens(conn, client, row["username"], row["scope"], row["resource"])
+            conn.commit()
+        await _send_json_response(send, 200, token_response)
+
+    async def _refresh_token(self, client: dict[str, Any], params: dict[str, str], send: Any) -> None:
+        refresh_token = params.get("refresh_token", "")
+        if not refresh_token:
+            await _send_oauth_error(send, 400, "invalid_grant", "Missing refresh token")
+            return
+        _configure_database_module()
+        import db
+
+        db.init_db()
+        with _connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM oauth_refresh_tokens WHERE token_hash = ?",
+                (_oauth_hash(refresh_token),),
+            ).fetchone()
+            if row is None or row["revoked_at"] or int(row["expires_at"]) <= _oauth_now():
+                await _send_oauth_error(send, 400, "invalid_grant", "Refresh token is invalid or expired")
+                return
+            if row["client_id"] != client["client_id"]:
+                await _send_oauth_error(send, 400, "invalid_grant", "Refresh token does not match client")
+                return
+            conn.execute(
+                "UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE token_hash = ?",
+                (db.now_iso(), _oauth_hash(refresh_token)),
+            )
+            token_response = self._issue_tokens(conn, client, row["username"], row["scope"], row["resource"])
+            conn.commit()
+        await _send_json_response(send, 200, token_response)
+
+    @staticmethod
+    def _issue_tokens(
+        conn: sqlite3.Connection,
+        client: dict[str, Any],
+        username: str,
+        scope: str,
+        resource: str,
+    ) -> dict[str, Any]:
+        now = _oauth_now()
+        access_token = secrets.token_urlsafe(48)
+        conn.execute(
+            """INSERT INTO oauth_access_tokens
+               (token_hash, client_id, username, scope, resource, created_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                _oauth_hash(access_token),
+                client["client_id"],
+                username,
+                scope,
+                resource,
+                now,
+                now + OAUTH_ACCESS_TOKEN_TTL,
+            ),
+        )
+        response: dict[str, Any] = {
+            "access_token": access_token,
+            "token_type": "Bearer",
+            "expires_in": OAUTH_ACCESS_TOKEN_TTL,
+            "scope": scope,
+        }
+        if OAUTH_OFFLINE_SCOPE in scope.split():
+            refresh_token = secrets.token_urlsafe(48)
+            conn.execute(
+                """INSERT INTO oauth_refresh_tokens
+                   (token_hash, client_id, username, scope, resource, created_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    _oauth_hash(refresh_token),
+                    client["client_id"],
+                    username,
+                    scope,
+                    resource,
+                    now,
+                    now + OAUTH_REFRESH_TOKEN_TTL,
+                ),
+            )
+            response["refresh_token"] = refresh_token
+        return response
+
+
 class BearerTokenMiddleware:
     """Small ASGI middleware for the remote MCP endpoint."""
 
@@ -251,17 +850,28 @@ class BearerTokenMiddleware:
 
         headers = {key.lower(): value for key, value in scope.get("headers", [])}
         authorization = headers.get(b"authorization", b"").decode("latin-1")
-        expected = f"Bearer {self.expected_token}"
-        valid = bool(self.expected_token) and hmac.compare_digest(authorization, expected)
+        token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+        static_valid = bool(self.expected_token) and bool(token) and hmac.compare_digest(
+            token, self.expected_token
+        )
+        oauth_valid = bool(token) and _oauth_row_token_valid("oauth_access_tokens", token)
+        valid = static_valid or oauth_valid
         if not valid:
-            body = b'{"error":"unauthorized"}'
+            body = b'{"error":"invalid_token","error_description":"Authentication required"}'
             await send(
                 {
                     "type": "http.response.start",
                     "status": 401,
                     "headers": [
                         (b"content-type", b"application/json"),
-                        (b"www-authenticate", b"Bearer"),
+                        (
+                            b"www-authenticate",
+                            (
+                                f'Bearer error="invalid_token", '
+                                f'resource_metadata="{_protected_resource_metadata_url()}", '
+                                f'scope="{OAUTH_SCOPE}"'
+                            ).encode("utf-8"),
+                        ),
                         (b"content-length", str(len(body)).encode("ascii")),
                     ],
                 }
@@ -424,9 +1034,10 @@ def create_http_app() -> Any:
             "upgrade the MCP SDK before starting HTTP transport."
         )
     # Keep MCP protected while making the read-only dashboard directly
-    # viewable from the configured Render URL.
+    # viewable from the configured Render URL. OAuth discovery and login
+    # endpoints sit outside the bearer-token gate.
     return DashboardMiddleware(
-        BearerTokenMiddleware(http_factory()),
+        OAuthMiddleware(BearerTokenMiddleware(http_factory())),
         DEFAULT_DASHBOARD_PATH,
     )
 

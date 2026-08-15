@@ -18,6 +18,12 @@ services:
         value: "10000"
       - key: MCP_TOKEN
         sync: false
+      - key: MCP_PUBLIC_URL
+        sync: false
+      - key: MCP_OAUTH_USERNAME
+        sync: false
+      - key: MCP_OAUTH_PASSWORD
+        sync: false
       - key: DASHBOARD_URL
         sync: false
     disk:
