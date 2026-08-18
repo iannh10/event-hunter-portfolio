@@ -33,6 +33,10 @@ class DashboardGenerationTests(unittest.TestCase):
                 })
                 db.upsert_speakers(conn, "dashboard_event", [{"name": "Jane Doe"}], "https://example.com/speakers")
                 db.upsert_exhibitors(conn, "dashboard_event", [{"name": "Example Co"}], "https://example.com/exhibitors")
+                conn.execute(
+                    "INSERT INTO jobs (job_id, status, started_at, finished_at, events_found) VALUES (?, ?, ?, ?, ?)",
+                    ("dashboard-scan", "complete", "2099-01-01T00:00:00+00:00", "2099-01-01T00:01:00+00:00", 7),
+                )
                 conn.commit()
             finally:
                 conn.close()
@@ -44,15 +48,23 @@ class DashboardGenerationTests(unittest.TestCase):
             self.assertTrue(output_path.is_absolute())
             self.assertIn("Future Retail Expo", html)
             self.assertIn("Chicago, IL", html)
-            self.assertIn("Open event", html)
+            self.assertIn("Event page", html)
             summary_match = re.search(r"__EVENT_HUNTER_SUMMARY__ = (\{.*?\});", html)
             self.assertIsNotNone(summary_match)
             summary = json.loads(summary_match.group(1))
             self.assertEqual(summary["events_calendar_rows"], 1)
+            self.assertEqual(summary["last_scan_event_count"], 7)
             self.assertEqual(summary["active_speakers"], 1)
             self.assertEqual(summary["active_exhibitors"], 1)
-            self.assertIn("generated_at_display", html)
-            self.assertIn("Updated ", html)
+            self.assertEqual(summary["automatic_scan_schedule"], "Every 15 minutes")
+            self.assertEqual(summary["manual_scan_url"], "https://github.com/iannh10/event-hunter/actions/workflows/scan.yml")
+            self.assertIn('"city": "Chicago"', html)
+            self.assertIn("Last scan:", html)
+            self.assertNotIn("generated_at_display", html)
+            self.assertNotIn("Updated ", html)
+            self.assertNotIn("range-filter", html)
+            self.assertNotIn("Data quality", html)
+            self.assertNotIn("Workbook", html)
             self.assertNotIn("fetch(", html)
             self.assertNotIn("localhost", html)
             self.assertNotIn("fit_score", html)
@@ -106,6 +118,7 @@ class DashboardGenerationTests(unittest.TestCase):
             by_name = {event["name"]: event for event in events}
             self.assertEqual(by_name["Future Retail Expo"]["speakerSummary"], "Speaker list not yet published")
             self.assertEqual(by_name["Future Marketing Forum"]["speakerSummary"], "0 speakers")
+            self.assertEqual(by_name["Future Retail Expo"]["city"], "Chicago")
             self.assertRegex(by_name["Future Retail Expo"]["verified"], r"[A-Z][a-z]{2} \d{1,2}")
             self.assertNotIn("Latest snapshot", html)
 

@@ -1,0 +1,31 @@
+name: Event Hunter scan
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      with_aggregators:
+        description: "Also discover new conferences from configured directories"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: event-hunter-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out scanner client
+        uses: actions/checkout@v4
+
+      - name: Run remote scan
+        env:
+          MCP_URL: ${{ secrets.EVENT_HUNTER_MCP_URL }}
+          MCP_TOKEN: ${{ secrets.EVENT_HUNTER_MCP_TOKEN }}
+          WITH_AGGREGATORS: ${{ inputs.with_aggregators || 'false' }}
+        run: python3 .github/scripts/run_remote_scan.py

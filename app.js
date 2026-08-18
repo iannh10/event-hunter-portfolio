@@ -1,19 +1,19 @@
 let events = window.__EVENT_HUNTER_EVENTS__ || [];
 const snapshotSummary = window.__EVENT_HUNTER_SUMMARY__ || {};
 
-const state = { query: "", region: "all", type: "all", sort: "date", range: "since_last_sync", view: "events", eventPage: 0 };
+const state = { query: "", region: "all", type: "all", sort: "date", view: "events", eventPage: 0 };
 const eventPageSize = 20;
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#039;", '"': "&quot;" }[char]));
 
 function updateSnapshotSummary() {
-  const eventCount = Number(snapshotSummary.events_calendar_rows) || events.length;
-  const speakerCount = Number(snapshotSummary.active_speakers) || 0;
-  const exhibitorCount = Number(snapshotSummary.active_exhibitors) || 0;
-  $("#agent-status-detail").textContent = `Updated ${snapshotSummary.generated_at_display || "recently"}`;
-  $("#workbook-event-count").textContent = eventCount;
-  $("#workbook-speaker-count").textContent = speakerCount;
-  $("#workbook-exhibitor-count").textContent = exhibitorCount;
+  const rawEventCount = snapshotSummary.last_scan_event_count ?? snapshotSummary.events_calendar_rows;
+  const parsedEventCount = Number(rawEventCount);
+  const eventCount = Number.isFinite(parsedEventCount) ? parsedEventCount : events.length;
+  const lastScan = snapshotSummary.last_scan_display || "Not recorded";
+  $("#agent-status-detail").textContent = `Last scan: ${lastScan} · ${eventCount} event${eventCount === 1 ? "" : "s"} found`;
+  const manualScanLink = $("#manual-scan-link");
+  if (manualScanLink && snapshotSummary.manual_scan_url) manualScanLink.href = snapshotSummary.manual_scan_url;
 }
 
 const themeToggle = $("#theme-toggle");
@@ -33,9 +33,7 @@ const preferredTheme = "dark";
 setTheme(savedTheme === "dark" || savedTheme === "light" ? savedTheme : preferredTheme, false);
 themeToggle.addEventListener("change", () => setTheme(themeToggle.checked ? "dark" : "light"));
 
-const planningStart = currentMonthCursor();
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const rangeDays = { "30d": 30, "90d": 90, "6m": 183, "12m": 365 };
 function currentMonthCursor() {
   const today = new Date();
   return new Date(today.getFullYear(), today.getMonth(), 1);
@@ -49,22 +47,11 @@ function eventStartDate(event) {
   return month < 0 ? null : new Date(Number(match[3]), month, Number(match[2]));
 }
 
-function matchesEventRange(event) {
-  if (["since_last_sync", "all"].includes(state.range)) return true;
-  const eventDate = eventStartDate(event);
-  const days = rangeDays[state.range];
-  if (!eventDate || !days) return true;
-  const end = new Date(planningStart);
-  end.setDate(end.getDate() + days);
-  return eventDate >= planningStart && eventDate <= end;
-}
-
 function renderEvents() {
   let visible = events.filter((event) => {
     const haystack = [event.name, event.type, event.location, event.region, ...event.speakers.flatMap((speaker) => [speaker.name, speaker.role])].join(" ").toLowerCase();
     const matchesQuery = haystack.includes(state.query.toLowerCase());
-    const matchesRange = matchesEventRange(event);
-    return matchesQuery && matchesRange && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
+    return matchesQuery && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
   });
   if (state.sort === "name") visible.sort((a, b) => a.name.localeCompare(b.name));
   if (state.sort === "date") visible.sort((a, b) => {
@@ -85,11 +72,11 @@ function renderEvents() {
   $("#events-page").textContent = visible.length ? `${pageStart + 1}–${Math.min(pageStart + eventPageSize, visible.length)} of ${visible.length}` : "0 of 0";
   $("#events-prev").disabled = state.eventPage === 0;
   $("#events-next").disabled = state.eventPage >= pageCount - 1;
-  $("#empty-state p").textContent = state.range === "since_last_sync" || state.range === "all" ? "Try a different search or clear your filters." : "No events fall within this event range.";
+  $("#empty-state p").textContent = "Try a different search or clear your filters.";
   $("#empty-state").hidden = visible.length !== 0;
   $("#event-table-body").innerHTML = pageEvents.map((event, index) => eventRow(event, pageStart + index + 1)).join("");
   $("#event-table-body").querySelectorAll("[data-event-id]").forEach((element) => element.addEventListener("click", (event) => {
-    if (event.target.closest(".favorite-button, .feedback")) return;
+    if (event.target.closest("a, .favorite-button, .feedback")) return;
     openDrawer(Number(element.dataset.eventId));
   }));
   $("#event-table-body").querySelectorAll(".favorite-button").forEach((button) => button.addEventListener("click", (event) => {
@@ -104,7 +91,11 @@ function eventRow(event, rank = 1) {
   const tierClass = rank <= 7 ? "tier-top" : rank <= 14 ? "tier-mid" : "tier-low";
   const speakerCount = Number(event.speakerCount) || (event.speakers || []).length;
   const speakerSummary = event.speakerSummary || `${speakerCount} speakers`;
-  return `<article class="event-row ${tierClass}" data-event-id="${event.id}" role="listitem"><div class="event-rank-block"><span class="event-rank">${rank}</span><button class="favorite-button ${event.shortlisted ? "active" : ""}" data-favorite="${event.id}" type="button" aria-label="${event.shortlisted ? "Remove from shortlist" : "Add to shortlist"}">${event.shortlisted ? "★" : "☆"}</button></div><div class="event-main"><div class="event-kicker"><span class="source-badge">Event database</span><span>${escapeHtml(event.type)}</span></div><h3 class="event-title">${escapeHtml(event.name)}</h3><p class="event-subtitle">${escapeHtml(event.date)} · ${escapeHtml(event.location)}</p><p class="event-detail"><span class="status-dot"></span>${escapeHtml(speakerSummary)} · Verified ${escapeHtml(event.verified)}</p></div><button class="event-action" type="button">Open event ↗</button></article>`;
+  const eventUrl = event.website && event.website !== "#" ? event.website : "";
+  const eventLink = eventUrl
+    ? `<a class="event-action" href="${escapeHtml(eventUrl)}" target="_blank" rel="noreferrer">Event page ↗</a>`
+    : `<span class="event-action event-link-disabled">Event page unavailable</span>`;
+  return `<article class="event-row ${tierClass}" data-event-id="${event.id}" role="listitem"><div class="event-rank-block"><span class="event-rank">${rank}</span><button class="favorite-button ${event.shortlisted ? "active" : ""}" data-favorite="${event.id}" type="button" aria-label="${event.shortlisted ? "Remove from shortlist" : "Add to shortlist"}">${event.shortlisted ? "★" : "☆"}</button></div><div class="event-main"><div class="event-kicker"><span class="source-badge">Event database</span><span>${escapeHtml(event.type)}</span></div><h3 class="event-title">${escapeHtml(event.name)}</h3><div class="event-facts"><span>${escapeHtml(event.date)}</span><span>${escapeHtml(event.city || event.location || "Location not listed")}</span><span>${escapeHtml(speakerSummary)}</span></div><p class="event-detail"><span class="status-dot"></span>Verified ${escapeHtml(event.verified)}</p></div>${eventLink}</article>`;
 }
 
 function renderShortlist() {
@@ -177,13 +168,6 @@ function showToast(message) { const toast = $("#toast"); toast.textContent = mes
 
 $("#search-input").addEventListener("input", (event) => { state.query = event.target.value.trim(); state.eventPage = 0; renderEvents(); });
 $("#sort-filter").addEventListener("change", (event) => { state.sort = event.target.value; state.eventPage = 0; renderEvents(); });
-$("#range-filter").addEventListener("change", (event) => {
-  state.range = event.target.value;
-  state.eventPage = 0;
-  const label = event.target.options[event.target.selectedIndex].text;
-  renderEvents();
-  showToast(`Showing events for: ${label}`);
-});
 $("#events-prev").addEventListener("click", () => { if (state.eventPage > 0) { state.eventPage -= 1; renderEvents(); } });
 $("#events-next").addEventListener("click", () => { state.eventPage += 1; renderEvents(); });
 $("#close-drawer").addEventListener("click", closeDrawer); $("#drawer-backdrop").addEventListener("click", closeDrawer); document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });

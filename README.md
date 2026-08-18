@@ -73,10 +73,18 @@ The project also includes Claude Code shortcuts: `/scan`, `/discover`, and
 `/dashboard`. These map to the refresh, directory discovery, and dashboard
 MCP tools so a handoff user does not need to remember the tool names.
 
-The local stdio MCP bridge does not schedule scraping. The remote HTTP service
-is suitable for claude.ai custom connectors, but a scheduler is still needed
-if scans should run automatically. Render Cron Jobs, GitHub Actions, or an
-always-on scheduler can call the service or run the scraper separately.
+The local stdio MCP bridge does not schedule scraping. The repository includes
+`.github/workflows/scan.yml`, which calls the deployed HTTP service every 15
+minutes and also exposes a **Run workflow** button for manual scans. Add these
+repository secrets before enabling it:
+
+```text
+EVENT_HUNTER_MCP_URL=https://<your-render-service>.onrender.com
+EVENT_HUNTER_MCP_TOKEN=<the same MCP_TOKEN configured in Render>
+```
+
+Scheduled workflows run from GitHub's default branch, so merge this workflow
+into that branch. The dashboard's manual-scan link opens this workflow page.
 
 ## Remote MCP deployment
 
