@@ -35,16 +35,17 @@ python3 cleanup_db.py          # audit invalid rows; dry-run by default
 python3 -m unittest discover -s scraper/tests -v
 ```
 
-Routine refreshes do not discover new conferences. In Claude Code, use the
-project MCP tool `discover_conferences()` when you want an on-demand discovery
-pass. It fetches only the known directory/index URLs in
+Routine refreshes do not discover new conferences. In Claude Code or through
+the remote MCP connector, use `start_scan(with_aggregators=true)` for an
+on-demand discovery pass, then poll `get_scan_status(job_id)` until it is
+complete or failed. It fetches only the known directory/index URLs in
 `config/discovery.yml`; it does not use Google, Bing, or another search-engine
 API. Candidates with academic signals, missing dates, missing locations,
 past dates, or non-U.S. locations are rejected and logged.
 
 ## Claude Code
 
-Create the local MCP configuration from the portable example:
+Create the local stdio MCP configuration from the portable example:
 
 ```bash
 cp .mcp.json.example .mcp.json
@@ -53,26 +54,101 @@ claude
 ```
 
 Approve the project MCP server when Claude Code asks. Available operations
-include database status, event/speaker/exhibitor reads, tracked-event refresh,
-on-demand conference discovery, workbook export, and `open_dashboard()`.
-`open_dashboard()` regenerates the HTML snapshot and opens it in the default
-browser.
-
-`refresh_event_data()` and `discover_conferences()` also regenerate both
-`Event Hunter.xlsx` and `dashboard.html`. Their responses include the output
-paths. The dashboard displays the actual Events Calendar, Speaker Leads, and
-Exhibitor Leads counts from that same SQLite export state.
+include database status, event/speaker/exhibitor reads, asynchronous scans,
+workbook export, and `get_dashboard_url()`. A scan returns immediately with a
+persistent `job_id`; poll `get_scan_status(job_id)` before reporting its
+result. Completed scans regenerate both `Event Hunter.xlsx` and
+`dashboard.html`. The dashboard displays the actual Events Calendar, Speaker
+Leads, and Exhibitor Leads counts from that same SQLite export state.
 
 Typical Claude Code prompts:
 
 ```text
-Refresh the tracked event data, export the workbook, and open the dashboard.
-Discover new conferences, export the workbook, and open the dashboard.
-Open the dashboard.
+Start a scan of tracked event data, wait for it to complete, export the workbook, and return the dashboard URL.
+Start a discovery scan for new U.S. marketing, retail, and CPG conferences, wait for it to complete, and return the dashboard URL.
+Return the dashboard URL.
 ```
 
-The MCP bridge does not schedule scraping. For recurring refreshes, use an
-operating-system scheduler or run `python3 run.py --loop --interval 900`.
+The project also includes Claude Code shortcuts: `/scan`, `/discover`, and
+`/dashboard`. These map to the refresh, directory discovery, and dashboard
+MCP tools so a handoff user does not need to remember the tool names.
+
+The local stdio MCP bridge does not schedule scraping. The repository includes
+`.github/workflows/scan.yml`, which calls the deployed HTTP service every 15
+minutes and also exposes a **Run workflow** button for manual scans. Add these
+repository secrets before enabling it:
+
+```text
+EVENT_HUNTER_MCP_URL=https://<your-render-service>.onrender.com
+EVENT_HUNTER_MCP_TOKEN=<the same MCP_TOKEN configured in Render>
+```
+
+Scheduled workflows run from GitHub's default branch, so merge this workflow
+into that branch. The dashboard's manual-scan link opens this workflow page.
+
+## Remote MCP deployment
+
+The same server supports both transports:
+
+```bash
+MCP_TRANSPORT=stdio python3 scraper/mcp_server.py  # local Claude Code
+MCP_TRANSPORT=http MCP_TOKEN=replace-me PORT=8000 python3 scraper/mcp_server.py
+```
+
+The HTTP transport exposes the Streamable HTTP endpoint at `/mcp`. It accepts
+the static `Authorization: Bearer <MCP_TOKEN>` path for Claude Code and also
+implements MCP-compatible OAuth (Dynamic Client Registration, S256 PKCE,
+authorization-code exchange, and refresh tokens) for claude.ai custom
+connectors. The generated read-only dashboard is served publicly at
+`/dashboard.html`; `get_dashboard_url()` returns the value of `DASHBOARD_URL`,
+normally the Render URL ending in `/dashboard.html`.
+
+Render deployment is described in `render.yaml` and uses the `Dockerfile` so
+Playwright's Chromium system dependencies are installed reliably. Set these
+values in Render, and never commit the passwords or tokens:
+
+```text
+MCP_TOKEN=<long random token for Claude Code>
+MCP_PUBLIC_URL=https://event-hunter-remote-mcp.onrender.com
+MCP_OAUTH_USERNAME=<your sign-in username>
+MCP_OAUTH_PASSWORD=<strong sign-in password>
+DASHBOARD_URL=https://event-hunter-remote-mcp.onrender.com/dashboard.html
+```
+
+`MCP_PUBLIC_URL` must be the service origin without `/mcp`. The OAuth username
+and password are the credentials shown in the Event Hunter sign-in page when
+Claude connects. OAuth clients, authorization codes, access tokens, and
+refresh tokens are stored in SQLite on the persistent disk. The persistent
+disk is mounted at `/data`, with `DB_PATH=/data/conferences.db`.
+
+Render's free tier spins down when idle. That adds cold-start latency and can
+kill an in-flight background scan, so reliable operation requires a paid
+always-on instance. The dashboard is generated on the Render disk after each
+scan and served by the same service; a separate Vercel publish/sync step is
+not required when `DASHBOARD_URL` points to Render.
+
+For claude.ai, add `https://event-hunter-remote-mcp.onrender.com/mcp` under
+Customize > Connectors > Add custom connector. Claude discovers the OAuth
+endpoints from the MCP protected-resource metadata, registers its client,
+opens the Event Hunter sign-in page, and returns to Claude's callback URL.
+After deployment, remove and re-add an earlier failed connector so Claude
+does not reuse cached discovery metadata.
+
+## Portable handoff
+
+To prepare a ZIP for another Mac, run:
+
+```bash
+python3 prepare_handoff.py
+```
+
+The ZIP includes the tracked source, the current SQLite snapshot, and the
+latest workbook/dashboard. The recipient can unzip it and double-click
+`setup_claude.command`, followed by `start_claude.command`, to use the agent
+from Claude Code without manually installing the project dependencies or
+changing directories. See [HANDOFF_FOR_SIARA.md](HANDOFF_FOR_SIARA.md) for
+the handoff instructions and the limitation that Claude's hosted website
+cannot directly execute a local MCP server.
 
 ## Getting updates
 
@@ -97,7 +173,7 @@ when `run.py` or `generate_dashboard.py` starts.
 - `generate_dashboard.py` — self-contained read-only dashboard generator
 - `export_xlsx.py` — workbook generation
 - `cleanup_db.py` — dry-run-first cleanup for invalid event rows
-- `scraper/mcp_server.py` — Claude Code MCP bridge
+- `scraper/mcp_server.py` — dual-transport local/remote MCP bridge
 - `scraper/tests/` — parser, database, export, and runner tests
 
 The project does not bypass logins, CAPTCHAs, paywalls, bot protection, or

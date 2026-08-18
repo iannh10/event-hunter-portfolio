@@ -31,6 +31,7 @@ Usage:
 Directory discovery is intentionally separate and must be invoked on demand.
 It fetches only the known directory URLs in config/discovery.yml.
 """
+import os
 import sys
 import time
 import argparse
@@ -52,6 +53,7 @@ logging.basicConfig(
 logger = logging.getLogger("scraper.run")
 
 BASE_DIR = Path(__file__).resolve().parent
+EXPORT_PATH = Path(os.getenv("EXPORT_PATH", str(BASE_DIR / "Event Hunter.xlsx"))).expanduser()
 DEFAULT_INTERVAL_SECONDS = 3600  # 1 hour
 
 
@@ -350,7 +352,7 @@ def export_xlsx():
     """Trigger Excel export after a scrape cycle."""
     try:
         import export_xlsx
-        export_xlsx.export(str(BASE_DIR / "Event Hunter.xlsx"))
+        export_xlsx.export(str(EXPORT_PATH))
         logger.info("Excel export complete.")
         import generate_dashboard
         dashboard_path = generate_dashboard.generate_dashboard()

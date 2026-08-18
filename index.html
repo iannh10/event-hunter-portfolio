@@ -22,7 +22,6 @@
           </nav>
         </div>
         <div class="top-actions">
-          <div class="breadcrumb"><span>Workspace</span><span>/</span><strong>Events</strong></div>
           <label class="theme-control"><span id="theme-toggle-label">Light Mode</span><input id="theme-toggle" type="checkbox" role="switch" aria-label="Use dark mode" /><i class="theme-switch" aria-hidden="true"></i></label>
           <button class="secondary-button" id="export-button" type="button">Evidence</button>
         </div>
@@ -31,31 +30,18 @@
       <main class="main-content" id="events">
         <div class="editorial-shell">
           <div id="events-view" class="view-panel">
-            <div class="status-banner"><span class="status-dot"></span><div><strong id="agent-status-title">Static event index</strong><p id="agent-status-detail">Upcoming U.S. events · read-only snapshot</p></div><span class="status-label">Ready</span></div>
-
-            <section class="context-card" aria-label="EventScout context">
-              <div class="persona"><span class="persona-avatar">ES</span><div><h2>EventScout</h2><p>U.S. marketing event intelligence</p><label class="brief-input-wrap"><span>Snapshot scope</span><input id="brief-input" value="Upcoming U.S. events and public speaker lineups" aria-label="Snapshot scope" readonly /></label><div class="skill-pills"><span>U.S. events</span><span>Speaker data</span><span>Upcoming only</span></div></div></div>
-              <div class="context-actions"><button class="primary-button" id="run-agent" type="button">Preview interactions</button><a class="secondary-button" href="#shortlist">Shortlist</a><a class="secondary-button" href="#calendar">Calendar</a></div>
-            </section>
-
             <div class="editorial-grid">
               <section class="primary-column">
-                <header class="editorial-heading"><h1>Recommended events</h1><p>Upcoming opportunities ranked from closest to furthest from today · <span id="heading-count">6 results</span></p></header>
+                <header class="page-heading"><div><h1>Upcoming events</h1><p>Opportunities ranked by date · <span id="heading-count">0 results</span></p></div><div class="page-status"><span class="status-dot"></span><span id="agent-status-detail">Last scan: Not recorded · 0 events found</span></div></header>
+                <p class="scan-schedule" id="scan-schedule">Scans run automatically every 15 minutes · <a id="manual-scan-link" href="https://github.com/iannh10/event-hunter/actions/workflows/scan.yml" target="_blank" rel="noreferrer">Run a scan manually ↗</a></p>
                 <section class="event-panel">
-                  <div class="event-panel-header"><div><span class="eyebrow">Event index</span><h2>Upcoming events</h2></div><div class="event-pagination" aria-label="Event pages"><button class="pagination-button" id="events-prev" type="button" aria-label="Previous events" disabled>←</button><span id="events-page">0 of 0</span><button class="pagination-button" id="events-next" type="button" aria-label="Next events">→</button></div></div>
-                  <div class="event-toolbar"><label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Search events, speakers, cities..." autocomplete="off" /></label><div class="filter-chips" role="group" aria-label="Event filters"><button class="filter-chip active" data-filter="all" type="button">All events</button><button class="filter-chip" data-filter="shortlist" type="button">Shortlist</button><button class="filter-chip" data-filter="upcoming" type="button">Upcoming</button></div><label class="range-inline">Range <select id="range-filter" aria-label="Event range"><option value="since_last_sync">Since Last Sync</option><option value="30d">Next 30 Days</option><option value="90d">Next 90 Days</option><option value="6m">Next 6 Months</option><option value="12m">Next 12 Months</option><option value="all">All Available</option></select></label><label class="sort-inline">Sort <select id="sort-filter" aria-label="Sort events"><option value="date">Closest date</option><option value="name">Name</option></select></label></div>
+                  <div class="event-toolbar"><label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Search events, speakers, cities..." autocomplete="off" /></label><label class="sort-inline">Order <select id="sort-filter" aria-label="Order events"><option value="date">Closest date</option><option value="name">Name</option></select></label><div class="event-pagination" aria-label="Event pages"><button class="pagination-button" id="events-prev" type="button" aria-label="Previous events" disabled>←</button><span id="events-page">0 of 0</span><button class="pagination-button" id="events-next" type="button" aria-label="Next events">→</button></div></div>
                   <span id="result-count" class="sr-only">0 results</span>
                   <div class="event-list" id="event-table-body" role="list"></div>
                   <div class="empty-state" id="empty-state" hidden><strong>No events found</strong><p>Try a different search or clear your filters.</p></div>
                 </section>
               </section>
 
-              <aside class="right-rail" aria-label="Event context">
-                <section class="rail-panel"><h2>Focus lens</h2><p class="rail-subtitle">Tune the index to match what you want to do.</p><div class="rail-list"><div class="rail-row selected"><span class="icon-tile tone-green">◎</span><div><strong>Upcoming events</strong><small>Closest dates first</small></div><span class="rail-check">✓</span></div><div class="rail-row"><span class="icon-tile tone-blue">⌁</span><div><strong>Speaker lineups</strong><small>Public names and roles</small></div></div><div class="rail-row"><span class="icon-tile tone-amber">↗</span><div><strong>New discoveries</strong><small>Not yet in the workbook</small></div></div></div></section>
-                <section class="rail-panel"><h2>Data quality</h2><p class="rail-subtitle">The snapshot includes validated upcoming U.S. event metadata.</p><div class="quality-score"><strong>Verified</strong><span>date · location</span></div><div class="rail-meta"><span>Event sources</span><strong>Public pages</strong></div><div class="rail-meta"><span>Snapshot</span><strong id="rail-sync">Read-only</strong></div></section>
-                <section class="rail-panel"><h2>Workbook</h2><p class="rail-subtitle">Rows currently represented in the exported files.</p><div class="rail-meta"><span>Events Calendar</span><strong id="workbook-event-count">0</strong></div><div class="rail-meta"><span>Speaker Leads</span><strong id="workbook-speaker-count">0</strong></div><div class="rail-meta"><span>Exhibitor Leads</span><strong id="workbook-exhibitor-count">0</strong></div></section>
-                <section class="rail-panel"><h2>Workspace</h2><p class="rail-subtitle">Move between your working views.</p><a class="rail-link" href="#shortlist"><span class="icon-tile tone-green">♡</span><span><strong>Shortlist</strong><small>Saved for follow-up</small></span><b>→</b></a><a class="rail-link" href="#calendar"><span class="icon-tile tone-blue">◷</span><span><strong>Calendar</strong><small>Browse by month</small></span><b>→</b></a></section>
-              </aside>
             </div>
           </div>
 
@@ -77,7 +63,6 @@
 
     <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
     <aside class="event-drawer" id="event-drawer" aria-hidden="true" aria-labelledby="drawer-title"><div class="drawer-top"><span class="drawer-label">Event profile</span><button class="close-button" id="close-drawer" type="button" aria-label="Close event details">×</button></div><div id="drawer-content"></div></aside>
-    <div class="run-backdrop" id="run-backdrop" hidden><section class="run-panel" role="dialog" aria-modal="true" aria-labelledby="run-title"><div class="run-header"><span class="run-brand">✦ EventScout UI preview</span><span class="run-live"><i></i> Local preview</span></div><div class="run-orb">✦</div><p class="eyebrow">Snapshot scope</p><h2 id="run-title">Reviewing the event snapshot</h2><p class="run-query" id="run-query">Upcoming U.S. events and public speaker lineups</p><p class="run-range" id="run-range">Event range: Since Last Sync</p><div class="run-steps" id="run-steps"><div class="run-step" data-step="discover"><span class="step-icon">1</span><div><strong>Review event records</strong><small>Reading the static event index</small></div><span class="step-state">Waiting</span></div><div class="run-step" data-step="extract"><span class="step-icon">2</span><div><strong>Read event details</strong><small>Dates, locations, categories, links</small></div><span class="step-state">Waiting</span></div><div class="run-step" data-step="speakers"><span class="step-icon">3</span><div><strong>Review speaker lineups</strong><small>Names, roles, and profile links</small></div><span class="step-state">Waiting</span></div><div class="run-step" data-step="verify"><span class="step-icon">4</span><div><strong>Organize verified results</strong><small>Preparing the local view</small></div><span class="step-state">Waiting</span></div></div><div class="run-footer"><span class="run-footer-status" id="run-footer-status">Preparing the local preview...</span><button class="secondary-button" id="cancel-run" type="button">Cancel</button></div></section></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="./app.js"></script>
   </body>

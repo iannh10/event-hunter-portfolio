@@ -21,7 +21,7 @@ from event_validation import is_us_location
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_EXPORT_PATH = Path(
-    os.getenv("EVENT_HUNTER_EXPORT_PATH", str(BASE_DIR / "Event Hunter.xlsx"))
+    os.getenv("EXPORT_PATH", str(BASE_DIR / "Event Hunter.xlsx"))
 ).expanduser()
 
 NAVY = "1F3864"

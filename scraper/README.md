@@ -14,12 +14,13 @@ The scraper tracks event metadata, public speaker pages, public exhibitor
 directories, and an append-only change log. It uses official event pages as
 the primary source and preserves disappeared records as inactive history.
 
-Discovery is an explicit, on-demand operation through the Claude Code MCP
-tool `discover_conferences()`. It fetches the directory URLs in
-`config/discovery.yml` and never calls a search-engine API. The aggregator
-rejects academic conference patterns before relevance scoring, and rejects
-records without a real upcoming date, a determinable U.S. location, or a
-configured focus area.
+Discovery is an explicit, on-demand operation through the Claude Code or
+remote MCP tool `start_scan(with_aggregators=true)`. Poll
+`get_scan_status(job_id)` for the terminal result. It fetches the directory
+URLs in `config/discovery.yml` and never calls a search-engine API. The
+aggregator rejects academic conference patterns before relevance scoring, and
+rejects records without a real upcoming date, a determinable U.S. location, or
+a configured focus area.
 
 `generate_dashboard.py` reads SQLite and writes one self-contained
 `dashboard.html` file. It does not fetch data, start a local service, or load

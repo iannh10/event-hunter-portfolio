@@ -2,7 +2,10 @@
   "mcpServers": {
     "event-hunter": {
       "command": "python3",
-      "args": ["scraper/mcp_server.py"]
+      "args": ["scraper/mcp_server.py"],
+      "env": {
+        "MCP_TRANSPORT": "stdio"
+      }
     }
   }
 }

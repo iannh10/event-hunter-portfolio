@@ -1,0 +1,15 @@
+.git
+.venv
+__pycache__
+*.py[cod]
+*.log
+*.xlsx
+dashboard.html
+db/*.db
+db/*.db-*
+db/*.lock
+scraper/db/*.db
+scraper/db/*.db-*
+scraper/db/*.lock
+debug_html
+.DS_Store

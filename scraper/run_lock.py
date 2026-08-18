@@ -25,7 +25,7 @@ def _lock_path() -> Path:
     if configured:
         return Path(configured).expanduser()
     db_path = Path(
-        os.getenv("EVENT_HUNTER_DB_PATH", str(Path(__file__).resolve().parent / "db" / "conferences.db"))
+        os.getenv("DB_PATH", str(Path(__file__).resolve().parent / "db" / "conferences.db"))
     ).expanduser()
     return db_path.with_name(f"{db_path.name}.lock")
 
