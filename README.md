@@ -103,6 +103,13 @@ connectors. The generated read-only dashboard is served publicly at
 `/dashboard.html`; `get_dashboard_url()` returns the value of `DASHBOARD_URL`,
 normally the Render URL ending in `/dashboard.html`.
 
+The hosted dashboard's **Download Excel** link serves the latest `Event Hunter.xlsx`
+from the Render persistent disk. The browser prompts for Basic Auth credentials;
+by default these are the same values as `MCP_OAUTH_USERNAME` and
+`MCP_OAUTH_PASSWORD`. To use separate download credentials, set
+`MCP_DOWNLOAD_USERNAME` and `MCP_DOWNLOAD_PASSWORD` in Render. The route fails
+closed if credentials are not configured.
+
 Render deployment is described in `render.yaml` and uses the `Dockerfile` so
 Playwright's Chromium system dependencies are installed reliably. Set these
 values in Render, and never commit the passwords or tokens:

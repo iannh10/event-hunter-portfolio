@@ -41,6 +41,7 @@ DEFAULT_DASHBOARD_PATH = Path(
         str(Path(os.getenv("DASHBOARD_OUTPUT_DIR", str(PROJECT_ROOT))) / "dashboard.html"),
     )
 ).expanduser()
+DOWNLOAD_PATH = "/download/event-hunter.xlsx"
 PORT = int(os.getenv("PORT", "8000"))
 MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").casefold()
 _TABLES = {"events", "speakers", "exhibitors", "change_log", "jobs"}
@@ -248,6 +249,35 @@ def get_dashboard_url() -> str:
 def export_workbook(output_path: str | None = None) -> str:
     """Export the current database view to an XLSX workbook."""
     return _json(_refresh_artifacts(output_path))
+
+
+def _download_credentials() -> tuple[str, str]:
+    """Return browser-download credentials, defaulting to the MCP OAuth login."""
+    username = os.getenv("MCP_DOWNLOAD_USERNAME", "").strip() or os.getenv(
+        "MCP_OAUTH_USERNAME", ""
+    ).strip()
+    password = os.getenv("MCP_DOWNLOAD_PASSWORD", "") or os.getenv("MCP_OAUTH_PASSWORD", "")
+    return username, password
+
+
+def _basic_auth_is_valid(scope: dict) -> bool:
+    """Validate Basic Auth for the browser-facing workbook download route."""
+    expected_username, expected_password = _download_credentials()
+    if not expected_username or not expected_password:
+        return False
+
+    headers = {key.lower(): value for key, value in scope.get("headers", [])}
+    authorization = headers.get(b"authorization", b"").decode("latin-1")
+    if not authorization.lower().startswith("basic "):
+        return False
+    try:
+        decoded = base64.b64decode(authorization[6:].strip(), validate=True).decode("utf-8")
+        username, password = decoded.split(":", 1)
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return hmac.compare_digest(username, expected_username) and hmac.compare_digest(
+        password, expected_password
+    )
 
 
 def _mcp_public_url() -> str:
@@ -882,14 +912,22 @@ class BearerTokenMiddleware:
 
 
 class DashboardMiddleware:
-    """Serve the generated dashboard without exposing the MCP endpoint."""
+    """Serve the dashboard and authenticated workbook without exposing MCP."""
 
     def __init__(self, app: Any, dashboard_path: Path) -> None:
         self.app = app
         self.dashboard_path = dashboard_path
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] != "http" or scope.get("path") != "/dashboard.html":
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        if scope.get("path") == DOWNLOAD_PATH:
+            await self._serve_workbook(scope, send)
+            return
+
+        if scope.get("path") != "/dashboard.html":
             await self.app(scope, receive, send)
             return
 
@@ -942,6 +980,112 @@ class DashboardMiddleware:
             }
         )
         await send({"type": "http.response.body", "body": b"" if scope["method"] == "HEAD" else body})
+
+    async def _serve_workbook(self, scope: dict, send: Any) -> None:
+        """Serve the latest workbook through a browser-friendly Basic Auth route."""
+        method = scope.get("method")
+        if method not in {"GET", "HEAD"}:
+            body = b"Method Not Allowed"
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 405,
+                    "headers": [
+                        (b"content-type", b"text/plain; charset=utf-8"),
+                        (b"allow", b"GET, HEAD"),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        expected_username, expected_password = _download_credentials()
+        if not expected_username or not expected_password:
+            body = b"Workbook download is not configured"
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 503,
+                    "headers": [
+                        (b"content-type", b"text/plain; charset=utf-8"),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        if not _basic_auth_is_valid(scope):
+            body = b"Authentication required"
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 401,
+                    "headers": [
+                        (b"content-type", b"text/plain; charset=utf-8"),
+                        (b"www-authenticate", b'Basic realm="Event Hunter workbook"'),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        workbook_path = DEFAULT_EXPORT_PATH
+        if not workbook_path.exists():
+            try:
+                _refresh_artifacts()
+            except Exception:
+                logger.exception("Could not generate the workbook for an HTTP request")
+                body = b"Workbook unavailable"
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 503,
+                        "headers": [
+                            (b"content-type", b"text/plain; charset=utf-8"),
+                            (b"content-length", str(len(body)).encode("ascii")),
+                        ],
+                    }
+                )
+                await send({"type": "http.response.body", "body": body})
+                return
+
+        try:
+            body = workbook_path.read_bytes()
+        except OSError:
+            logger.exception("Could not read workbook for an HTTP request")
+            body = b"Workbook unavailable"
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 503,
+                    "headers": [
+                        (b"content-type", b"text/plain; charset=utf-8"),
+                        (b"content-length", str(len(body)).encode("ascii")),
+                    ],
+                }
+            )
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [
+                    (
+                        b"content-type",
+                        b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    ),
+                    (b"content-disposition", b'attachment; filename="Event Hunter.xlsx"'),
+                    (b"cache-control", b"no-store"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body})
 
 
 def create_server():
@@ -1027,6 +1171,12 @@ def _register_tools(server: Any) -> Any:
 def create_http_app() -> Any:
     """Create the authenticated Streamable HTTP ASGI app for Render."""
     server = create_server()
+    try:
+        # Refresh the persisted HTML after deploys so template changes (such as
+        # the workbook download link) appear before the next scheduled scan.
+        _dashboard_path()
+    except Exception:
+        logger.exception("Could not refresh the dashboard during HTTP startup")
     http_factory = getattr(server, "streamable_http_app", None)
     if not callable(http_factory):
         raise RuntimeError(

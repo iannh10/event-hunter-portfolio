@@ -190,6 +190,5 @@ $("#calendar-next").addEventListener("click", () => { calendarCursor = new Date(
 $("#calendar-today").addEventListener("click", () => { calendarCursor = currentMonthCursor(); renderCalendar(); });
 $("#shortlist-export").addEventListener("click", () => showToast("Run export_xlsx.py to create the full workbook"));
 
-$("#export-button").addEventListener("click", () => showToast("Run export_xlsx.py for the full evidence workbook"));
 updateSnapshotSummary();
 renderEvents(); renderShortlist();

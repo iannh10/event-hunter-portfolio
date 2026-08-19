@@ -24,6 +24,10 @@ services:
         sync: false
       - key: MCP_OAUTH_PASSWORD
         sync: false
+      - key: MCP_DOWNLOAD_USERNAME
+        sync: false
+      - key: MCP_DOWNLOAD_PASSWORD
+        sync: false
       - key: DASHBOARD_URL
         sync: false
     disk:

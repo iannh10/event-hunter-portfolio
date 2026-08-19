@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import tempfile
@@ -19,13 +20,16 @@ class McpServerTests(unittest.TestCase):
         self.db_path = Path(self.temp_dir.name) / "conferences.db"
         self.db_path.touch()
         self.original_mcp_db_path = mcp_server.DB_PATH
+        self.original_export_path = mcp_server.DEFAULT_EXPORT_PATH
         self.original_db_path = db.DB_PATH
         mcp_server.DB_PATH = self.db_path
+        mcp_server.DEFAULT_EXPORT_PATH = Path(self.temp_dir.name) / "Event Hunter.xlsx"
         db.DB_PATH = self.db_path
         db.init_db()
 
     def tearDown(self):
         mcp_server.DB_PATH = self.original_mcp_db_path
+        mcp_server.DEFAULT_EXPORT_PATH = self.original_export_path
         db.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
@@ -116,6 +120,47 @@ class McpServerTests(unittest.TestCase):
         messages = asyncio.run(invoke("/dashboard.html"))
         self.assertEqual(messages[0]["status"], 200)
         self.assertEqual(messages[1]["body"], b"<html><body>Event Hunter</body></html>")
+
+    def test_workbook_download_requires_basic_auth_and_serves_attachment(self):
+        workbook_path = mcp_server.DEFAULT_EXPORT_PATH
+        workbook_path.write_bytes(b"fake-xlsx")
+
+        async def downstream(scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def invoke(headers):
+            messages = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                messages.append(message)
+
+            scope = {
+                "type": "http",
+                "method": "GET",
+                "path": mcp_server.DOWNLOAD_PATH,
+                "headers": headers,
+            }
+            await mcp_server.DashboardMiddleware(downstream, workbook_path)(scope, receive, send)
+            return messages
+
+        credentials = {
+            "MCP_DOWNLOAD_USERNAME": "siara",
+            "MCP_DOWNLOAD_PASSWORD": "correct-horse",
+        }
+        with patch.dict(os.environ, credentials, clear=False):
+            unauthorized = asyncio.run(invoke([]))
+            self.assertEqual(unauthorized[0]["status"], 401)
+
+            encoded = base64.b64encode(b"siara:correct-horse").decode("ascii")
+            authorized = asyncio.run(invoke([(b"authorization", f"Basic {encoded}".encode("ascii"))]))
+            self.assertEqual(authorized[0]["status"], 200)
+            response_headers = dict(authorized[0]["headers"])
+            self.assertEqual(response_headers[b"content-disposition"], b'attachment; filename="Event Hunter.xlsx"')
+            self.assertEqual(authorized[1]["body"], b"fake-xlsx")
 
     def test_oauth_discovery_and_pkce_flow(self):
         async def downstream(scope, receive, send):

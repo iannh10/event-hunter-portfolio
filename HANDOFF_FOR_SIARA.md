@@ -45,6 +45,8 @@ Start a discovery scan for new U.S. marketing, retail, and CPG conferences, wait
 The local scraper writes its SQLite database, `Event Hunter.xlsx`, and
 `dashboard.html` inside the project folder. A Render deployment writes these
 to its persistent `/data` disk and returns the configured `DASHBOARD_URL`.
+On the hosted dashboard, use **Download Excel** to download the latest workbook;
+the browser will prompt for the configured Event Hunter credentials.
 
 ## What this is—and is not
 
