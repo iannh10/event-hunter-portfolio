@@ -9,6 +9,27 @@ import generate_dashboard
 
 
 class DashboardGenerationTests(unittest.TestCase):
+    def test_empty_database_uses_scan_message(self):
+        original_db_path = db.DB_PATH
+        original_generator_db_path = generate_dashboard.DB_PATH
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database_path = Path(temp_dir) / "conferences.db"
+            database_path.touch()
+            db.DB_PATH = database_path
+            db.init_db()
+            generate_dashboard.DB_PATH = database_path
+
+            html = generate_dashboard.generate_dashboard(Path(temp_dir) / "dashboard.html").read_text(
+                encoding="utf-8"
+            )
+
+            self.assertIn('"total_event_rows": 0', html)
+            self.assertIn("No events yet", html)
+            self.assertIn("No events yet — run a scan to populate the index.", html)
+
+        db.DB_PATH = original_db_path
+        generate_dashboard.DB_PATH = original_generator_db_path
+
     def test_dashboard_is_self_contained_and_read_only(self):
         original_db_path = db.DB_PATH
         original_generator_db_path = generate_dashboard.DB_PATH
@@ -56,7 +77,8 @@ class DashboardGenerationTests(unittest.TestCase):
             self.assertEqual(summary["last_scan_event_count"], 7)
             self.assertEqual(summary["active_speakers"], 1)
             self.assertEqual(summary["active_exhibitors"], 1)
-            self.assertEqual(summary["automatic_scan_schedule"], "Every 15 minutes")
+            self.assertEqual(summary["automatic_scan_schedule"], "Weekly on Mondays at 08:00 UTC")
+            self.assertEqual(summary["total_event_rows"], 1)
             self.assertEqual(summary["manual_scan_url"], "https://github.com/iannh10/event-hunter/actions/workflows/scan.yml")
             self.assertIn('"city": "Chicago"', html)
             self.assertIn("Last scan:", html)
@@ -64,8 +86,8 @@ class DashboardGenerationTests(unittest.TestCase):
             self.assertNotIn("Updated ", html)
             self.assertNotIn("range-filter", html)
             self.assertNotIn("Data quality", html)
-            self.assertNotIn("Workbook", html)
-            self.assertNotIn("fetch(", html)
+            self.assertNotIn("export_xlsx.py", html)
+            self.assertIn("/download/workbook", html)
             self.assertNotIn("localhost", html)
             self.assertNotIn("fit_score", html)
             self.assertNotIn("score-bar", html)

@@ -29,7 +29,7 @@ def _script_json(value: object) -> str:
 
 
 def _read_data() -> tuple[
-    list[dict], dict[str, int], dict[str, int], dict[str, list[dict]], str | None, int
+    list[dict], dict[str, int], dict[str, int], dict[str, list[dict]], str | None, int, int
 ]:
     db.DB_PATH = DB_PATH
     db.init_db()
@@ -82,7 +82,15 @@ def _read_data() -> tuple[
         latest_scan_at = max(checked_times) if checked_times else None
     if not latest_scan:
         latest_scan_event_count = len(events)
-    return events, speaker_counts, exhibitor_counts, speaker_records, latest_scan_at, latest_scan_event_count
+    return (
+        events,
+        speaker_counts,
+        exhibitor_counts,
+        speaker_records,
+        latest_scan_at,
+        latest_scan_event_count,
+        len(event_rows),
+    )
 
 
 def _display_date(value: object) -> str:
@@ -175,6 +183,7 @@ def _dashboard_html(
     speaker_records: dict[str, list[dict]],
     latest_scan_at: str | None,
     latest_scan_event_count: int,
+    total_event_rows: int,
 ) -> str:
     template_path = BASE_DIR / "index.html"
     stylesheet_path = BASE_DIR / "styles.css"
@@ -198,11 +207,12 @@ def _dashboard_html(
     event_ids = {event["event_id"] for event in events}
     summary = {
         "events_calendar_rows": len(display_events),
+        "total_event_rows": total_event_rows,
         "active_speakers": sum(count for event_id, count in speaker_counts.items() if event_id in event_ids),
         "active_exhibitors": sum(exhibitor_counts.values()),
         "last_scan_display": _display_verified(latest_scan_at) if latest_scan_at else "Not recorded",
         "last_scan_event_count": latest_scan_event_count,
-        "automatic_scan_schedule": "Every 15 minutes",
+        "automatic_scan_schedule": "Weekly on Mondays at 08:00 UTC",
         "manual_scan_url": "https://github.com/iannh10/event-hunter/actions/workflows/scan.yml",
     }
     inline_script = (
@@ -221,7 +231,15 @@ def generate_dashboard(output_path: str | Path | None = None) -> Path:
     requested = Path(output_path).expanduser() if output_path else DEFAULT_OUTPUT_PATH
     requested = requested.resolve()
     requested.parent.mkdir(parents=True, exist_ok=True)
-    events, speaker_counts, exhibitor_counts, speaker_records, latest_scan_at, latest_scan_event_count = _read_data()
+    (
+        events,
+        speaker_counts,
+        exhibitor_counts,
+        speaker_records,
+        latest_scan_at,
+        latest_scan_event_count,
+        total_event_rows,
+    ) = _read_data()
     requested.write_text(
         _dashboard_html(
             events,
@@ -230,6 +248,7 @@ def generate_dashboard(output_path: str | Path | None = None) -> Path:
             speaker_records,
             latest_scan_at,
             latest_scan_event_count,
+            total_event_rows,
         ),
         encoding="utf-8",
     )

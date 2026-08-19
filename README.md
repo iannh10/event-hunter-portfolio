@@ -74,8 +74,8 @@ The project also includes Claude Code shortcuts: `/scan`, `/discover`, and
 MCP tools so a handoff user does not need to remember the tool names.
 
 The local stdio MCP bridge does not schedule scraping. The repository includes
-`.github/workflows/scan.yml`, which calls the deployed HTTP service every 15
-minutes and also exposes a **Run workflow** button for manual scans. Add these
+`.github/workflows/scan.yml`, which calls the deployed HTTP service weekly on
+Mondays at 08:00 UTC and also exposes a **Run workflow** button for manual scans. Add these
 repository secrets before enabling it:
 
 ```text
@@ -103,8 +103,8 @@ connectors. The generated read-only dashboard is served publicly at
 `/dashboard.html`; `get_dashboard_url()` returns the value of `DASHBOARD_URL`,
 normally the Render URL ending in `/dashboard.html`.
 
-The hosted dashboard's **Download Excel** link serves the latest `Event Hunter.xlsx`
-from the Render persistent disk. The browser prompts for Basic Auth credentials;
+The hosted dashboard's **Download Excel** button generates the current workbook on
+demand and downloads it as `Event_Hunter.xlsx`. The browser prompts for Basic Auth credentials;
 by default these are the same values as `MCP_OAUTH_USERNAME` and
 `MCP_OAUTH_PASSWORD`. To use separate download credentials, set
 `MCP_DOWNLOAD_USERNAME` and `MCP_DOWNLOAD_PASSWORD` in Render. The route fails

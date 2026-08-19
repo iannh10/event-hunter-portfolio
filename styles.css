@@ -65,7 +65,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nav-item:hover { color: var(--secondary); }
 .nav-item.active { color: var(--foreground); border-bottom-color: var(--accent); }
 .nav-count { margin-left: 4px; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
-.top-actions { justify-content: flex-end; gap: 14px; }
+.top-actions { justify-content: flex-end; gap: 14px; flex-wrap: wrap; }
+.export-status { max-width: 280px; color: #e28c71; font-size: 11px; line-height: 1.3; }
+.export-status.success { color: var(--accent); }
 .breadcrumb { gap: 8px; color: var(--muted); font-size: 11px; }
 .breadcrumb strong { color: var(--secondary); font-weight: 500; }
 .theme-control { gap: 8px; color: var(--muted); font-size: 11px; cursor: pointer; }
@@ -91,6 +93,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .primary-button { border-color: var(--accent); color: #0a0a0a; background: var(--accent); }
 .primary-button:hover { background: var(--accent-strong); }
 .secondary-button:hover, .event-action:hover { color: var(--foreground); border-color: var(--accent); }
+.secondary-button:disabled { cursor: wait; opacity: .65; }
 .editorial-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 .primary-column { min-width: 0; }
 .rail-subtitle, .heading-meta, .view-hint { margin: 8px 0 0; color: var(--secondary); font-size: 12px; line-height: 1.4; }

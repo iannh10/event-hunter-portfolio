@@ -72,7 +72,12 @@ function renderEvents() {
   $("#events-page").textContent = visible.length ? `${pageStart + 1}–${Math.min(pageStart + eventPageSize, visible.length)} of ${visible.length}` : "0 of 0";
   $("#events-prev").disabled = state.eventPage === 0;
   $("#events-next").disabled = state.eventPage >= pageCount - 1;
-  $("#empty-state p").textContent = "Try a different search or clear your filters.";
+  const databaseEventCount = Number(snapshotSummary.total_event_rows ?? events.length);
+  const databaseIsEmpty = Number.isFinite(databaseEventCount) && databaseEventCount === 0;
+  $("#empty-state-title").textContent = databaseIsEmpty
+    ? "No events yet — run a scan to populate the index."
+    : "No events found";
+  $("#empty-state-copy").textContent = databaseIsEmpty ? "" : "Try a different search or clear your filters.";
   $("#empty-state").hidden = visible.length !== 0;
   $("#event-table-body").innerHTML = pageEvents.map((event, index) => eventRow(event, pageStart + index + 1)).join("");
   $("#event-table-body").querySelectorAll("[data-event-id]").forEach((element) => element.addEventListener("click", (event) => {
@@ -166,6 +171,45 @@ function closeDrawer() { $("#event-drawer").classList.remove("open"); $("#event-
 let toastTimer;
 function showToast(message) { const toast = $("#toast"); toast.textContent = message; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 2500); }
 
+async function downloadWorkbook() {
+  const button = $("#export-button");
+  const label = $("#export-label");
+  const status = $("#export-status");
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  label.textContent = "Preparing Excel…";
+  status.hidden = true;
+  status.classList.remove("success");
+  try {
+    const response = await fetch("/download/workbook", { credentials: "same-origin" });
+    if (!response.ok) {
+      const detail = (await response.text()).trim();
+      throw new Error(detail || `Download failed (HTTP ${response.status})`);
+    }
+    const workbook = await response.blob();
+    if (!workbook.size) throw new Error("The server returned an empty workbook.");
+    const url = URL.createObjectURL(workbook);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "Event_Hunter.xlsx";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    status.textContent = "Excel download ready.";
+    status.classList.add("success");
+    status.hidden = false;
+  } catch (error) {
+    status.textContent = `Could not download Excel: ${error.message}`;
+    status.hidden = false;
+    showToast(status.textContent);
+  } finally {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    label.textContent = "Download Excel";
+  }
+}
+
 $("#search-input").addEventListener("input", (event) => { state.query = event.target.value.trim(); state.eventPage = 0; renderEvents(); });
 $("#sort-filter").addEventListener("change", (event) => { state.sort = event.target.value; state.eventPage = 0; renderEvents(); });
 $("#events-prev").addEventListener("click", () => { if (state.eventPage > 0) { state.eventPage -= 1; renderEvents(); } });
@@ -188,7 +232,8 @@ document.querySelectorAll('a[href="#shortlist"]').forEach((item) => item.addEven
 $("#calendar-prev").addEventListener("click", () => { calendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth() - 1, 1); renderCalendar(); });
 $("#calendar-next").addEventListener("click", () => { calendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth() + 1, 1); renderCalendar(); });
 $("#calendar-today").addEventListener("click", () => { calendarCursor = currentMonthCursor(); renderCalendar(); });
-$("#shortlist-export").addEventListener("click", () => showToast("Run export_xlsx.py to create the full workbook"));
+$("#shortlist-export").addEventListener("click", () => showToast("Use Download Excel for the full workbook"));
 
+$("#export-button").addEventListener("click", downloadWorkbook);
 updateSnapshotSummary();
 renderEvents(); renderShortlist();

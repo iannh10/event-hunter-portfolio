@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 import sys
 import threading
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -41,7 +42,8 @@ DEFAULT_DASHBOARD_PATH = Path(
         str(Path(os.getenv("DASHBOARD_OUTPUT_DIR", str(PROJECT_ROOT))) / "dashboard.html"),
     )
 ).expanduser()
-DOWNLOAD_PATH = "/download/event-hunter.xlsx"
+DOWNLOAD_PATH = "/download/workbook"
+WORKBOOK_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PORT = int(os.getenv("PORT", "8000"))
 MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").casefold()
 _TABLES = {"events", "speakers", "exhibitors", "change_log", "jobs"}
@@ -924,7 +926,7 @@ class DashboardMiddleware:
             return
 
         if scope.get("path") == DOWNLOAD_PATH:
-            await self._serve_workbook(scope, send)
+            await self._serve_workbook(scope, receive, send)
             return
 
         if scope.get("path") != "/dashboard.html":
@@ -981,8 +983,11 @@ class DashboardMiddleware:
         )
         await send({"type": "http.response.body", "body": b"" if scope["method"] == "HEAD" else body})
 
-    async def _serve_workbook(self, scope: dict, send: Any) -> None:
-        """Serve the latest workbook through a browser-friendly Basic Auth route."""
+    async def _serve_workbook(self, scope: dict, receive: Any, send: Any) -> None:
+        """Generate and serve the current workbook through Basic Auth."""
+        from starlette.background import BackgroundTask
+        from starlette.responses import FileResponse
+
         method = scope.get("method")
         if method not in {"GET", "HEAD"}:
             body = b"Method Not Allowed"
@@ -1032,30 +1037,21 @@ class DashboardMiddleware:
             await send({"type": "http.response.body", "body": body})
             return
 
-        workbook_path = DEFAULT_EXPORT_PATH
-        if not workbook_path.exists():
-            try:
-                _refresh_artifacts()
-            except Exception:
-                logger.exception("Could not generate the workbook for an HTTP request")
-                body = b"Workbook unavailable"
-                await send(
-                    {
-                        "type": "http.response.start",
-                        "status": 503,
-                        "headers": [
-                            (b"content-type", b"text/plain; charset=utf-8"),
-                            (b"content-length", str(len(body)).encode("ascii")),
-                        ],
-                    }
-                )
-                await send({"type": "http.response.body", "body": body})
-                return
-
+        temp_file = tempfile.NamedTemporaryFile(
+            prefix="event-hunter-",
+            suffix=".xlsx",
+            delete=False,
+        )
+        workbook_path = Path(temp_file.name)
+        temp_file.close()
         try:
-            body = workbook_path.read_bytes()
-        except OSError:
-            logger.exception("Could not read workbook for an HTTP request")
+            _configure_database_module()
+            import export_xlsx
+
+            export_xlsx.export(str(workbook_path))
+        except Exception:
+            workbook_path.unlink(missing_ok=True)
+            logger.exception("Could not generate the workbook for an HTTP request")
             body = b"Workbook unavailable"
             await send(
                 {
@@ -1070,22 +1066,14 @@ class DashboardMiddleware:
             await send({"type": "http.response.body", "body": body})
             return
 
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [
-                    (
-                        b"content-type",
-                        b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    ),
-                    (b"content-disposition", b'attachment; filename="Event Hunter.xlsx"'),
-                    (b"cache-control", b"no-store"),
-                    (b"content-length", str(len(body)).encode("ascii")),
-                ],
-            }
+        response = FileResponse(
+            workbook_path,
+            media_type=WORKBOOK_MEDIA_TYPE,
+            filename="Event_Hunter.xlsx",
+            headers={"cache-control": "no-store"},
+            background=BackgroundTask(workbook_path.unlink, missing_ok=True),
         )
-        await send({"type": "http.response.body", "body": b"" if method == "HEAD" else body})
+        await response(scope, receive, send)
 
 
 def create_server():

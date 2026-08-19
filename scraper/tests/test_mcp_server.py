@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from io import BytesIO
 import json
 import os
 import tempfile
@@ -9,6 +10,8 @@ import unittest
 from urllib.parse import parse_qs, urlencode, urlsplit
 from pathlib import Path
 from unittest.mock import patch
+
+from openpyxl import load_workbook
 
 import db
 from scraper import mcp_server
@@ -122,9 +125,6 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(messages[1]["body"], b"<html><body>Event Hunter</body></html>")
 
     def test_workbook_download_requires_basic_auth_and_serves_attachment(self):
-        workbook_path = mcp_server.DEFAULT_EXPORT_PATH
-        workbook_path.write_bytes(b"fake-xlsx")
-
         async def downstream(scope, receive, send):
             await send({"type": "http.response.start", "status": 204, "headers": []})
             await send({"type": "http.response.body", "body": b""})
@@ -144,7 +144,10 @@ class McpServerTests(unittest.TestCase):
                 "path": mcp_server.DOWNLOAD_PATH,
                 "headers": headers,
             }
-            await mcp_server.DashboardMiddleware(downstream, workbook_path)(scope, receive, send)
+            await mcp_server.DashboardMiddleware(
+                downstream,
+                Path(self.temp_dir.name) / "dashboard.html",
+            )(scope, receive, send)
             return messages
 
         credentials = {
@@ -159,8 +162,20 @@ class McpServerTests(unittest.TestCase):
             authorized = asyncio.run(invoke([(b"authorization", f"Basic {encoded}".encode("ascii"))]))
             self.assertEqual(authorized[0]["status"], 200)
             response_headers = dict(authorized[0]["headers"])
-            self.assertEqual(response_headers[b"content-disposition"], b'attachment; filename="Event Hunter.xlsx"')
-            self.assertEqual(authorized[1]["body"], b"fake-xlsx")
+            self.assertEqual(response_headers[b"content-type"], b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.assertEqual(response_headers[b"content-disposition"], b'attachment; filename="Event_Hunter.xlsx"')
+            workbook_bytes = b"".join(
+                message["body"]
+                for message in authorized
+                if message["type"] == "http.response.body"
+            )
+            workbook = load_workbook(BytesIO(workbook_bytes), read_only=True)
+            self.assertEqual(
+                workbook.sheetnames,
+                ["Events Calendar", "Speaker Leads", "Exhibitor Leads", "Change Log"],
+            )
+            workbook.close()
+            self.assertFalse(mcp_server.DEFAULT_EXPORT_PATH.exists())
 
     def test_oauth_discovery_and_pkce_flow(self):
         async def downstream(scope, receive, send):
