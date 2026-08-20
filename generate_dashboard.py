@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the self-contained, read-only EventScout UI from SQLite."""
+"""Generate the self-contained, read-only Event Hunter UI from SQLite."""
 
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def _initials(name: str) -> str:
 def _legacy_events(
     events: list[dict], speaker_counts: dict[str, int], speaker_records: dict[str, list[dict]]
 ) -> list[dict]:
-    """Map verified SQLite rows to the retained EventScout UI data shape."""
+    """Map verified SQLite rows to the retained Event Hunter UI data shape."""
     result: list[dict] = []
     for index, event in enumerate(events, start=1):
         event_id = event["event_id"]
@@ -213,7 +213,6 @@ def _dashboard_html(
         "last_scan_display": _display_verified(latest_scan_at) if latest_scan_at else "Not recorded",
         "last_scan_event_count": latest_scan_event_count,
         "automatic_scan_schedule": "Weekly on Mondays at 08:00 UTC",
-        "manual_scan_url": "https://github.com/iannh10/event-hunter/actions/workflows/scan.yml",
     }
     inline_script = (
         f"<script>window.__EVENT_HUNTER_EVENTS__ = {_script_json(display_events)};</script>"

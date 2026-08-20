@@ -12,8 +12,6 @@ function updateSnapshotSummary() {
   const eventCount = Number.isFinite(parsedEventCount) ? parsedEventCount : events.length;
   const lastScan = snapshotSummary.last_scan_display || "Not recorded";
   $("#agent-status-detail").textContent = `Last scan: ${lastScan} · ${eventCount} event${eventCount === 1 ? "" : "s"} found`;
-  const manualScanLink = $("#manual-scan-link");
-  if (manualScanLink && snapshotSummary.manual_scan_url) manualScanLink.href = snapshotSummary.manual_scan_url;
 }
 
 const themeToggle = $("#theme-toggle");
@@ -24,11 +22,11 @@ function setTheme(theme, persist = true) {
   themeToggle.checked = dark;
   themeToggleLabel.textContent = dark ? "Light Mode" : "Dark Mode";
   if (persist) {
-    try { localStorage.setItem("eventscout-theme", theme); } catch (_) { /* Storage may be unavailable in file previews. */ }
+    try { localStorage.setItem("event-hunter-theme", theme); } catch (_) { /* Storage may be unavailable in file previews. */ }
   }
 }
 let savedTheme = null;
-try { savedTheme = localStorage.getItem("eventscout-theme"); } catch (_) { /* Use the system preference. */ }
+try { savedTheme = localStorage.getItem("event-hunter-theme"); } catch (_) { /* Use the system preference. */ }
 const preferredTheme = "dark";
 setTheme(savedTheme === "dark" || savedTheme === "light" ? savedTheme : preferredTheme, false);
 themeToggle.addEventListener("change", () => setTheme(themeToggle.checked ? "dark" : "light"));
@@ -210,6 +208,82 @@ async function downloadWorkbook() {
   }
 }
 
+let activeScanJobId = null;
+let scanPollTimer = null;
+let scanReloadTimer = null;
+const scanButton = $("#manual-scan-link");
+const scanStatus = $("#scan-status");
+
+function showScanStatus(message, kind = "") {
+  scanStatus.textContent = message;
+  scanStatus.classList.remove("success", "error");
+  if (kind) scanStatus.classList.add(kind);
+  scanStatus.hidden = !message;
+}
+
+function setScanButton(label, disabled) {
+  scanButton.textContent = label;
+  scanButton.disabled = disabled;
+  scanButton.setAttribute("aria-busy", disabled ? "true" : "false");
+}
+
+async function readJsonResponse(response) {
+  const body = await response.text();
+  let payload = {};
+  try { payload = body ? JSON.parse(body) : {}; } catch (_) { /* Use the response text below. */ }
+  if (!response.ok) {
+    throw new Error(payload.error_description || payload.error || body || `Request failed (HTTP ${response.status})`);
+  }
+  return payload;
+}
+
+async function pollScanStatus() {
+  if (!activeScanJobId) return;
+  try {
+    const response = await fetch(`/scan/status/${encodeURIComponent(activeScanJobId)}`, { credentials: "same-origin" });
+    const status = await readJsonResponse(response);
+    if (status.status === "running") {
+      showScanStatus("Scanning… This can take several minutes.");
+      scanPollTimer = window.setTimeout(pollScanStatus, 10000);
+      return;
+    }
+    if (status.status === "complete") {
+      const count = Number(status.events_found) || 0;
+      showScanStatus(`Scan complete · ${count} event${count === 1 ? "" : "s"} found`, "success");
+      activeScanJobId = null;
+      setScanButton("Run a scan manually ↗", false);
+      scanReloadTimer = window.setTimeout(() => window.location.reload(), 1200);
+      return;
+    }
+    if (status.status === "failed" || status.status === "not_found") {
+      throw new Error(status.error || (status.status === "not_found" ? "Scan job was not found." : "Scan failed."));
+    }
+    scanPollTimer = window.setTimeout(pollScanStatus, 10000);
+  } catch (error) {
+    activeScanJobId = null;
+    showScanStatus(`Scan failed: ${error.message}`, "error");
+    setScanButton("Run a scan manually ↗", false);
+  }
+}
+
+async function startDashboardScan() {
+  if (activeScanJobId) return;
+  window.clearTimeout(scanReloadTimer);
+  setScanButton("Scanning…", true);
+  showScanStatus("Starting scan…");
+  try {
+    const response = await fetch("/scan/start", { method: "POST", credentials: "same-origin" });
+    const payload = await readJsonResponse(response);
+    if (!payload.job_id) throw new Error("The server did not return a scan job ID.");
+    activeScanJobId = payload.job_id;
+    await pollScanStatus();
+  } catch (error) {
+    activeScanJobId = null;
+    showScanStatus(`Scan failed: ${error.message}`, "error");
+    setScanButton("Run a scan manually ↗", false);
+  }
+}
+
 $("#search-input").addEventListener("input", (event) => { state.query = event.target.value.trim(); state.eventPage = 0; renderEvents(); });
 $("#sort-filter").addEventListener("change", (event) => { state.sort = event.target.value; state.eventPage = 0; renderEvents(); });
 $("#events-prev").addEventListener("click", () => { if (state.eventPage > 0) { state.eventPage -= 1; renderEvents(); } });
@@ -235,5 +309,6 @@ $("#calendar-today").addEventListener("click", () => { calendarCursor = currentM
 $("#shortlist-export").addEventListener("click", () => showToast("Use Download Excel for the full workbook"));
 
 $("#export-button").addEventListener("click", downloadWorkbook);
+scanButton.addEventListener("click", startDashboardScan);
 updateSnapshotSummary();
 renderEvents(); renderShortlist();

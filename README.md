@@ -20,7 +20,7 @@ in a browser. It is a self-contained, read-only snapshot that uses inline CSS
 and data embedded in the file, with no background service or external asset
 dependency.
 
-The earlier EventScout visual UI is also retained as a static, API-free preview
+The earlier Event Hunter visual UI is also retained as a static, API-free preview
 in `index.html` and `frontend/`. It preserves the search, shortlist, calendar,
 theme, and event-detail interactions. Use `dashboard.html` when you need the
 current SQLite-backed event snapshot.

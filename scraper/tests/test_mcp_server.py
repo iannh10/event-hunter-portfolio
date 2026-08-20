@@ -124,6 +124,67 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(messages[0]["status"], 200)
         self.assertEqual(messages[1]["body"], b"<html><body>Event Hunter</body></html>")
 
+    def test_dashboard_scan_routes_require_basic_auth_and_reuse_running_job(self):
+        async def downstream(scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def invoke(path, method, headers):
+            messages = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                messages.append(message)
+
+            scope = {
+                "type": "http",
+                "method": method,
+                "path": path,
+                "headers": headers,
+            }
+            await mcp_server.DashboardMiddleware(
+                downstream,
+                Path(self.temp_dir.name) / "dashboard.html",
+            )(scope, receive, send)
+            return messages
+
+        encoded = base64.b64encode(b"siara:correct-horse").decode("ascii")
+        auth_headers = [(b"authorization", f"Basic {encoded}".encode("ascii"))]
+        credentials = {
+            "MCP_DOWNLOAD_USERNAME": "siara",
+            "MCP_DOWNLOAD_PASSWORD": "correct-horse",
+        }
+        with patch.dict(os.environ, credentials, clear=False):
+            unauthorized = asyncio.run(invoke(mcp_server.SCAN_START_PATH, "POST", []))
+            self.assertEqual(unauthorized[0]["status"], 401)
+
+            worker_called = threading.Event()
+
+            def fake_worker(job_id, with_aggregators):
+                worker_called.set()
+
+            with patch.object(mcp_server, "_scan_worker", side_effect=fake_worker) as worker:
+                started = asyncio.run(invoke(mcp_server.SCAN_START_PATH, "POST", auth_headers))
+                self.assertTrue(worker_called.wait(1))
+                worker.assert_called_once()
+            self.assertEqual(started[0]["status"], 200)
+            started_payload = json.loads(started[1]["body"])
+            self.assertEqual(started_payload["status"], "running")
+
+            repeated = asyncio.run(invoke(mcp_server.SCAN_START_PATH, "POST", auth_headers))
+            repeated_payload = json.loads(repeated[1]["body"])
+            self.assertEqual(repeated_payload, started_payload)
+
+            status_path = f"{mcp_server.SCAN_STATUS_PREFIX}{started_payload['job_id']}"
+            unauthorized_status = asyncio.run(invoke(status_path, "GET", []))
+            self.assertEqual(unauthorized_status[0]["status"], 401)
+            status = asyncio.run(invoke(status_path, "GET", auth_headers))
+            status_payload = json.loads(status[1]["body"])
+            self.assertEqual(status_payload["job_id"], started_payload["job_id"])
+            self.assertEqual(status_payload["status"], "running")
+
     def test_workbook_download_requires_basic_auth_and_serves_attachment(self):
         async def downstream(scope, receive, send):
             await send({"type": "http.response.start", "status": 204, "headers": []})

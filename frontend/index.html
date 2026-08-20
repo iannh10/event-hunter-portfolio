@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0A0A0A" />
-    <title>EventScout — Marketing Events Intelligence</title>
+    <title>Event Hunter — Marketing Events Intelligence</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&display=swap" rel="stylesheet" />
@@ -14,7 +14,7 @@
     <div class="app-shell">
       <header class="topbar">
         <div class="topbar-left">
-          <a class="brand" href="#events" aria-label="EventScout home"><span class="brand-mark">✦</span><span class="brand-name">EventScout</span><span class="brand-divider">/</span><span class="brand-context">Marketing intelligence</span></a>
+          <a class="brand" href="#events" aria-label="Event Hunter home"><span class="brand-mark">✦</span><span class="brand-name">Event Hunter</span><span class="brand-divider">/</span><span class="brand-context">Marketing intelligence</span></a>
           <nav class="main-nav" aria-label="Main navigation">
             <a class="nav-item active" data-view="events" href="#events">Events <span class="nav-count" id="events-nav-count">0</span></a>
             <a class="nav-item" data-view="shortlist" href="#shortlist">Shortlist <span class="nav-count">0</span></a>
@@ -34,7 +34,7 @@
             <div class="editorial-grid">
               <section class="primary-column">
                 <header class="page-heading"><div><h1>Upcoming events</h1><p>Opportunities ranked by date · <span id="heading-count">0 results</span></p></div><div class="page-status"><span class="status-dot"></span><span id="agent-status-detail">Last scan: Not recorded · 0 events found</span></div></header>
-                <p class="scan-schedule" id="scan-schedule">Scans run automatically weekly on Mondays at 08:00 UTC · <a id="manual-scan-link" href="https://github.com/iannh10/event-hunter/actions/workflows/scan.yml" target="_blank" rel="noreferrer">Run a scan manually ↗</a></p>
+                <p class="scan-schedule" id="scan-schedule">Scans refresh weekly on Mondays at 08:00 UTC · <button class="scan-trigger" id="manual-scan-link" type="button">Run a scan manually ↗</button><span class="scan-status" id="scan-status" role="status" aria-live="polite" hidden></span></p>
                 <section class="event-panel">
                   <div class="event-toolbar"><label class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Search events, speakers, cities..." autocomplete="off" /></label><label class="sort-inline">Order <select id="sort-filter" aria-label="Order events"><option value="date">Closest date</option><option value="name">Name</option></select></label><div class="event-pagination" aria-label="Event pages"><button class="pagination-button" id="events-prev" type="button" aria-label="Previous events" disabled>←</button><span id="events-page">0 of 0</span><button class="pagination-button" id="events-next" type="button" aria-label="Next events">→</button></div></div>
                   <span id="result-count" class="sr-only">0 results</span>

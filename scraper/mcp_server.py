@@ -43,6 +43,8 @@ DEFAULT_DASHBOARD_PATH = Path(
     )
 ).expanduser()
 DOWNLOAD_PATH = "/download/workbook"
+SCAN_START_PATH = "/scan/start"
+SCAN_STATUS_PREFIX = "/scan/status/"
 WORKBOOK_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PORT = int(os.getenv("PORT", "8000"))
 MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").casefold()
@@ -925,11 +927,20 @@ class DashboardMiddleware:
             await self.app(scope, receive, send)
             return
 
-        if scope.get("path") == DOWNLOAD_PATH:
+        path = scope.get("path", "")
+        if path == DOWNLOAD_PATH:
             await self._serve_workbook(scope, receive, send)
             return
 
-        if scope.get("path") != "/dashboard.html":
+        if path == SCAN_START_PATH:
+            await self._start_scan(scope, send)
+            return
+
+        if path.startswith(SCAN_STATUS_PREFIX):
+            await self._serve_scan_status(scope, send, path[len(SCAN_STATUS_PREFIX):])
+            return
+
+        if path != "/dashboard.html":
             await self.app(scope, receive, send)
             return
 
@@ -1074,6 +1085,70 @@ class DashboardMiddleware:
             background=BackgroundTask(workbook_path.unlink, missing_ok=True),
         )
         await response(scope, receive, send)
+
+    async def _require_basic_auth(self, scope: dict, send: Any, realm: str) -> bool:
+        expected_username, expected_password = _download_credentials()
+        if not expected_username or not expected_password:
+            await _send_asgi_response(
+                send,
+                503,
+                b"Dashboard actions are not configured",
+                content_type="text/plain; charset=utf-8",
+            )
+            return False
+        if _basic_auth_is_valid(scope):
+            return True
+        await _send_asgi_response(
+            send,
+            401,
+            b"Authentication required",
+            content_type="text/plain; charset=utf-8",
+            extra_headers=[(b"www-authenticate", f'Basic realm="{realm}"'.encode("ascii"))],
+        )
+        return False
+
+    async def _start_scan(self, scope: dict, send: Any) -> None:
+        if scope.get("method") != "POST":
+            await _send_asgi_response(
+                send,
+                405,
+                b"Method Not Allowed",
+                content_type="text/plain; charset=utf-8",
+                extra_headers=[(b"allow", b"POST")],
+            )
+            return
+        if not await self._require_basic_auth(scope, send, "Event Hunter"):
+            return
+        try:
+            payload = json.loads(start_scan())
+        except Exception:
+            logger.exception("Could not start a dashboard scan")
+            await _send_json_response(send, 500, {"error": "Could not start scan"})
+            return
+        await _send_json_response(send, 200, payload)
+
+    async def _serve_scan_status(self, scope: dict, send: Any, job_id: str) -> None:
+        if scope.get("method") != "GET":
+            await _send_asgi_response(
+                send,
+                405,
+                b"Method Not Allowed",
+                content_type="text/plain; charset=utf-8",
+                extra_headers=[(b"allow", b"GET")],
+            )
+            return
+        if not await self._require_basic_auth(scope, send, "Event Hunter"):
+            return
+        if not job_id:
+            await _send_json_response(send, 404, {"status": "not_found"})
+            return
+        try:
+            payload = json.loads(get_scan_status(job_id))
+        except Exception:
+            logger.exception("Could not read dashboard scan status for %s", job_id)
+            await _send_json_response(send, 500, {"error": "Could not read scan status"})
+            return
+        await _send_json_response(send, 200, payload)
 
 
 def create_server():
