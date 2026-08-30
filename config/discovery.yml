@@ -1,7 +1,27 @@
 aggregators:
   - aggregator_id: marketing_conf_directory
     name: Marketing, Retail, CPG, and Martech Directories
+    industry: marketing
     focus_area: U.S. Marketing, Retail, CPG, Commerce, and Martech
     source_urls:
       - https://www.mediapost.com/events/2026/
       - https://www.cpgmedia.com/events
+  - aggregator_id: healthcare_event_directory
+    name: Healthcare and Health IT Events
+    industry: healthcare
+    focus_area: U.S. Healthcare, Health IT, Digital Health, and Medical Technology
+    source_urls:
+      - https://www.himss.org/events
+      - https://www.hlth.com/events
+  - aggregator_id: technology_event_directory
+    name: Technology and Startup Events
+    industry: technology
+    focus_area: U.S. Technology, Software, AI, Cloud, and Startup Events
+    source_urls:
+      - https://techcrunch.com/events/?hsLang=en&m=1
+  - aggregator_id: ecommerce_event_directory
+    name: Ecommerce and Digital Commerce Events
+    industry: ecommerce
+    focus_area: U.S. Ecommerce, Retail, Marketplaces, and Digital Commerce
+    source_urls:
+      - https://www.shopify.com/enterprise/events

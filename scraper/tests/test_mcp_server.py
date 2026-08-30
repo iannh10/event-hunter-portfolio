@@ -74,6 +74,18 @@ class McpServerTests(unittest.TestCase):
         self.assertEqual(response, {"job_id": "existing-job", "status": "running"})
         worker.assert_not_called()
 
+    def test_profile_scans_persist_profile_id_in_job_status(self):
+        profile_id = mcp_server.create_targeting_profile(
+            "Healthcare Northeast", ["healthcare"], target_states=["NY"]
+        )
+
+        with patch.object(mcp_server, "_scan_worker"):
+            response = json.loads(mcp_server.start_scan(profile_id=profile_id))
+
+        self.assertEqual(response["profile_id"], profile_id)
+        status = json.loads(mcp_server.get_scan_status(response["job_id"]))
+        self.assertEqual(status["profile_id"], profile_id)
+
     def test_auth_middleware_rejects_missing_or_wrong_token(self):
         async def downstream(scope, receive, send):
             await send({"type": "http.response.start", "status": 204, "headers": []})

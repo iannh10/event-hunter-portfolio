@@ -25,9 +25,9 @@ Cosmopack does not publish a named speaker list (it is a trade show, not
 a conference). The primary data source is the exhibitor directory on the
 Cosmoprof NA platform — typically behind a JS-rendered search UI.
 
-scrape() is intentionally a no-op stub. When the exhibitor list becomes
-available/scrapable, build out a real scrape() targeting the
-exhibitor-directory page and remove this file from the stub pattern.
+The company parser lives in adapters/exhibitors.py and is registered as an
+exhibitor source. The legacy scrape() function remains unused by the speaker
+registry because this event has no speaker list.
 
 Two editions exist:
   • Las Vegas  — July 13-15, 2026  (Mandalay Bay Convention Center)
@@ -43,13 +43,15 @@ EVENT_LV = EventMeta(
     focus_area="CPG / Beauty supply chain: packaging, contract manufacturing, raw materials, ingredients",
     est_attendees="30,000+ (Cosmoprof NA combined)",
     lineup_status="Unconfirmed",   # trade show — no speaker list; exhibitor directory is the data source
-    speaker_source_url="https://www.cosmoprofnorthamerica.com/exhibitor-list/",
+    speaker_source_url="",
+    directory_type="exhibitors",
+    directory_source_url="https://lasvegas-directory.cosmoprofnorthamerica.com/marketplace/exhibitors?resetFilters=true",
     event_url="https://cosmoprofnorthamerica.com/cosmopack/",
     notes=(
         "Supply-chain trade show, not a marketing conference. Attendees are beauty/CPG brand "
         "buyers (R&D, packaging procurement, private-label managers), not marketers. "
         "Lower vendor saturation = higher lead quality per team recommendation Jul 2026. "
-        "Exhibitor directory is JS-rendered; scrape() is a stub until DOM is verified. "
+        "Exhibitor directory is JS-rendered; the parser captures public directory cards. "
         "Miami edition tracked separately as cosmopack_na_miami_2027."
     ),
     render=True,   # exhibitor search is JS-rendered
@@ -63,7 +65,9 @@ EVENT_MIAMI = EventMeta(
     focus_area="CPG / Beauty supply chain: packaging, contract manufacturing, raw materials, ingredients",
     est_attendees="TBD",
     lineup_status="Unconfirmed",
-    speaker_source_url="https://www.cosmoprofnorthamerica.com/exhibitor-list/",
+    speaker_source_url="",
+    directory_type="exhibitors",
+    directory_source_url="",
     event_url="https://cosmoprofnorthamerica.com/miami/",
     notes=(
         "Miami edition of Cosmopack NA. Same supply-chain focus as the LV show. "

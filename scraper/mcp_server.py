@@ -48,7 +48,7 @@ SCAN_STATUS_PREFIX = "/scan/status/"
 WORKBOOK_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PORT = int(os.getenv("PORT", "8000"))
 MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").casefold()
-_TABLES = {"events", "speakers", "exhibitors", "change_log", "jobs"}
+_TABLES = {"events", "speakers", "exhibitors", "change_log", "jobs", "targeting_profiles", "event_profile_matches"}
 logger = logging.getLogger("event_hunter.mcp")
 
 OAUTH_SCOPE = "mcp:tools"
@@ -104,7 +104,15 @@ def _read_table(table: str, limit: int = 100, active_only: bool = True) -> list[
     return [dict(row) for row in rows]
 
 
-def list_events(limit: int = 100, active_only: bool = True) -> str:
+def list_events(limit: int = 100, active_only: bool = True, profile_id: str | None = None) -> str:
+    if profile_id:
+        _configure_database_module()
+        import db
+
+        db.init_db()
+        if db.get_targeting_profile(profile_id) is None:
+            return _json({"profile_id": profile_id, "status": "not_found", "events": []})
+        return _json({"profile_id": profile_id, "events": db.list_profile_events(profile_id, limit)})
     return _json({"events": _read_table("events", limit, active_only)})
 
 
@@ -128,6 +136,112 @@ def list_exhibitors(limit: int = 100, active_only: bool = True) -> str:
     return _json({"exhibitors": _read_table("exhibitors", limit, active_only)})
 
 
+def create_targeting_profile(
+    name: str,
+    industries: Any,
+    target_states: Any = None,
+    event_types: Any = None,
+    target_audiences: Any = None,
+    date_range: Any = "next_12_months",
+    exclusions: Any = None,
+    profile_id: str | None = None,
+) -> str:
+    """Create a targeting profile and return its profile ID."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    profile = db.save_targeting_profile({
+        "profile_id": profile_id,
+        "name": name,
+        "industries": industries,
+        "target_states": target_states,
+        "event_types": event_types,
+        "target_audiences": target_audiences,
+        "date_range": date_range,
+        "exclusions": exclusions,
+    })
+    return profile["profile_id"]
+
+
+def update_targeting_profile(
+    profile_id: str,
+    name: str | None = None,
+    industries: Any = None,
+    target_states: Any = None,
+    event_types: Any = None,
+    target_audiences: Any = None,
+    date_range: Any = None,
+    exclusions: Any = None,
+) -> str:
+    """Update a saved profile while preserving fields not supplied."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    existing = db.get_targeting_profile(profile_id)
+    if existing is None:
+        return _json({"profile_id": profile_id, "status": "not_found"})
+    values = {
+        "profile_id": profile_id,
+        "name": name if name is not None else existing["name"],
+        "industries": industries if industries is not None else existing["industries"],
+        "target_states": target_states if target_states is not None else existing["target_states"],
+        "event_types": event_types if event_types is not None else existing["event_types"],
+        "target_audiences": target_audiences if target_audiences is not None else existing["target_audiences"],
+        "date_range": date_range if date_range is not None else existing["date_range"],
+        "exclusions": exclusions if exclusions is not None else existing["exclusions"],
+    }
+    profile = db.save_targeting_profile(values)
+    profile["match_count"] = db.count_profile_events(profile_id)
+    return _json({"profile": profile})
+
+
+def list_targeting_profiles() -> str:
+    """List saved targeting profiles with their current match counts."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    profiles = db.list_targeting_profiles()
+    for profile in profiles:
+        profile["match_count"] = db.count_profile_events(profile["profile_id"])
+    return _json({"profiles": profiles})
+
+
+def get_targeting_profile(profile_id: str) -> str:
+    """Return one saved targeting profile and its current event matches."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    profile = db.get_targeting_profile(profile_id)
+    if profile is None:
+        return _json({"profile_id": profile_id, "status": "not_found"})
+    profile["match_count"] = db.count_profile_events(profile_id)
+    return _json({"profile": profile, "events": db.list_profile_events(profile_id)})
+
+
+def delete_targeting_profile(profile_id: str) -> str:
+    """Delete one saved profile and its persisted event matches."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    return _json({"profile_id": profile_id, "deleted": db.delete_targeting_profile(profile_id)})
+
+
+def list_profile_events(profile_id: str, limit: int = 100) -> str:
+    """Return events currently matched to a targeting profile."""
+    _configure_database_module()
+    import db
+
+    db.init_db()
+    if db.get_targeting_profile(profile_id) is None:
+        return _json({"profile_id": profile_id, "status": "not_found", "events": []})
+    return _json({"profile_id": profile_id, "events": db.list_profile_events(profile_id, limit)})
+
+
 def recent_changes(limit: int = 100) -> str:
     return _json({"changes": _read_table("change_log", limit, active_only=False)})
 
@@ -140,7 +254,10 @@ def database_status() -> str:
     db.init_db()
     with _connect() as conn:
         result: dict[str, Any] = {"database": str(DB_PATH)}
-        for table in ("events", "speakers", "exhibitors", "change_log", "page_cache", "jobs"):
+        for table in (
+            "events", "speakers", "exhibitors", "change_log", "page_cache", "jobs",
+            "targeting_profiles", "event_profile_matches",
+        ):
             exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                 (table,),
@@ -150,8 +267,13 @@ def database_status() -> str:
     return _json(result)
 
 
-def _event_count() -> int:
+def _event_count(profile_id: str | None = None) -> int:
     with _connect() as conn:
+        if profile_id:
+            return int(conn.execute(
+                "SELECT COUNT(*) FROM event_profile_matches WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchone()[0])
         return int(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0])
 
 
@@ -197,29 +319,37 @@ def _scan_worker(job_id: str, with_aggregators: bool) -> None:
         db.init_db()
         import run
 
-        summary: dict[str, Any] = {"refresh": run.run_once()}
+        job = db.get_scan_job(job_id) or {}
+        profile_id = job.get("profile_id")
+        summary: dict[str, Any] = {"refresh": run.run_once(profile_id=profile_id)}
         if with_aggregators:
-            summary["discovery"] = run.run_aggregators()
+            summary["discovery"] = run.run_aggregators(profile_id=profile_id)
+        if profile_id:
+            summary["profile_id"] = profile_id
+            summary["profile_matches"] = db.refresh_profile_matches(profile_id)
         artifacts = _refresh_artifacts()
-        db.finish_scan_job(job_id, "complete", _event_count())
+        db.finish_scan_job(job_id, "complete", _event_count(profile_id))
         logger.info("Scan %s completed: %s", job_id, _json({"summary": summary, **artifacts}))
     except Exception as exc:  # pragma: no cover - exercised by worker failure tests
         error = str(exc) or type(exc).__name__
         logger.exception("Scan %s failed", job_id)
         try:
-            db.finish_scan_job(job_id, "failed", _event_count() if DB_PATH.exists() else 0, error)
+            profile_id = (db.get_scan_job(job_id) or {}).get("profile_id")
+            db.finish_scan_job(job_id, "failed", _event_count(profile_id) if DB_PATH.exists() else 0, error)
         except Exception:
             logger.exception("Could not persist failure for scan %s", job_id)
 
 
-def start_scan(with_aggregators: bool = False) -> str:
+def start_scan(with_aggregators: bool = False, profile_id: str | None = None) -> str:
     """Start a background scrape and return its persistent job record."""
     _configure_database_module()
     import db
 
     db.init_db()
+    if profile_id and db.get_targeting_profile(profile_id) is None:
+        return _json({"status": "not_found", "profile_id": profile_id})
     requested_job_id = uuid.uuid4().hex
-    job, created = db.claim_scan_job(requested_job_id)
+    job, created = db.claim_scan_job(requested_job_id, profile_id)
     if not created:
         return _json({"job_id": job["job_id"], "status": job["status"]})
 
@@ -230,7 +360,10 @@ def start_scan(with_aggregators: bool = False) -> str:
         daemon=True,
     )
     worker.start()
-    return _json({"job_id": requested_job_id, "status": "running"})
+    payload = {"job_id": requested_job_id, "status": "running"}
+    if profile_id:
+        payload["profile_id"] = profile_id
+    return _json(payload)
 
 
 def get_scan_status(job_id: str) -> str:
@@ -1184,9 +1317,9 @@ def _register_tools(server: Any) -> Any:
         return database_status()
 
     @server.tool()
-    def get_events(limit: int = 100, active_only: bool = True) -> str:
+    def get_events(limit: int = 100, active_only: bool = True, profile_id: str | None = None) -> str:
         """List event records from the local database."""
-        return list_events(limit, active_only)
+        return list_events(limit, active_only, profile_id)
 
     @server.tool()
     def get_event_candidates(limit: int = 100) -> str:
@@ -1203,15 +1336,69 @@ def _register_tools(server: Any) -> Any:
         """List active or historical public exhibitor records."""
         return list_exhibitors(limit, active_only)
 
+    @server.tool(name="create_targeting_profile")
+    def create_targeting_profile_tool(
+        name: str,
+        industries: Any,
+        target_states: Any = None,
+        event_types: Any = None,
+        target_audiences: Any = None,
+        date_range: Any = "next_12_months",
+        exclusions: Any = None,
+        profile_id: str | None = None,
+    ) -> str:
+        """Create or update a profile for targeted U.S. event discovery."""
+        return create_targeting_profile(
+            name, industries, target_states, event_types, target_audiences,
+            date_range, exclusions, profile_id,
+        )
+
+    @server.tool(name="update_targeting_profile")
+    def update_targeting_profile_tool(
+        profile_id: str,
+        name: str | None = None,
+        industries: Any = None,
+        target_states: Any = None,
+        event_types: Any = None,
+        target_audiences: Any = None,
+        date_range: Any = None,
+        exclusions: Any = None,
+    ) -> str:
+        """Update fields on an existing targeting profile."""
+        return update_targeting_profile(
+            profile_id, name, industries, target_states, event_types,
+            target_audiences, date_range, exclusions,
+        )
+
+    @server.tool(name="list_targeting_profiles")
+    def list_targeting_profiles_tool() -> str:
+        """List saved targeting profiles."""
+        return list_targeting_profiles()
+
+    @server.tool(name="get_targeting_profile")
+    def get_targeting_profile_tool(profile_id: str) -> str:
+        """Return a saved targeting profile and its matched events."""
+        return get_targeting_profile(profile_id)
+
+    @server.tool(name="delete_targeting_profile")
+    def delete_targeting_profile_tool(profile_id: str) -> str:
+        """Delete a saved targeting profile."""
+        return delete_targeting_profile(profile_id)
+
+    @server.tool(name="get_targeting_profile_events")
+    def get_targeting_profile_events_tool(profile_id: str, limit: int = 100) -> str:
+        """List events matched to a saved targeting profile."""
+        return list_profile_events(profile_id, limit)
+
     @server.tool()
     def get_recent_changes(limit: int = 100) -> str:
         """List recent additions, removals, metadata changes, and errors."""
         return recent_changes(limit)
 
     @server.tool(name="start_scan")
-    def start_scan_tool(with_aggregators: bool = False) -> str:
-        """Start a background scan and return its job ID immediately."""
-        return start_scan(with_aggregators)
+    def start_scan_tool(with_aggregators: bool = False, profile_id: str | None = None) -> str:
+        """Start a background scan, optionally scoped to a targeting profile."""
+        return start_scan(with_aggregators, profile_id)
 
     @server.tool(name="get_scan_status")
     def get_scan_status_tool(job_id: str) -> str:

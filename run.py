@@ -43,7 +43,7 @@ from datetime import datetime, timezone, timedelta
 import db
 import fetcher
 from adapters import REGISTRY, AGGREGATOR_REGISTRY, EXHIBITOR_REGISTRY
-from event_validation import validate_event_metadata
+from event_validation import matches_target_states, validate_event_metadata
 from run_lock import JobAlreadyRunning, acquire_run_lock
 
 logging.basicConfig(
@@ -72,13 +72,18 @@ def metadata_dict(event_meta):
         "region": event_meta.region,
         "directory_type": event_meta.directory_type,
         "directory_source_url": event_meta.directory_source_url,
+        "industry": event_meta.industry,
     }
 
 
-def _run_aggregators():
+def _run_aggregators(profile_id: str | None = None):
     """Fetch configured directory pages and add verified event candidates."""
     db.init_db()
     conn = db.get_conn()
+    profile = db.get_targeting_profile(profile_id) if profile_id else None
+    if profile_id and profile is None:
+        conn.close()
+        raise ValueError(f"Unknown targeting profile: {profile_id}")
     summary = {
         "checked": 0,
         "fetched": 0,
@@ -87,11 +92,14 @@ def _run_aggregators():
         "new": 0,
         "refreshed": 0,
         "skipped_invalid": 0,
+        "skipped_profile": 0,
         "empty_sources": 0,
     }
 
     logger.info("=== Running Aggregators ===")
     for agg_meta, scrape_fn in AGGREGATOR_REGISTRY:
+        if profile and not db.targeting_profile_matches_industry(profile, agg_meta.industry):
+            continue
         source_urls = tuple(getattr(agg_meta, "source_urls", ()) or ())
         if not source_urls and getattr(agg_meta, "source_url", ""):
             source_urls = (agg_meta.source_url,)
@@ -141,6 +149,13 @@ def _run_aggregators():
             refreshed_count = 0
             for event_meta in new_events:
                 event_dict = metadata_dict(event_meta)
+                if profile and (
+                    not db.targeting_profile_matches_industry(profile, event_meta.industry)
+                    or not matches_target_states(event_dict.get("location"), profile.get("target_states"))
+                    or not db.targeting_profile_matches_event(profile, event_dict)
+                ):
+                    summary["skipped_profile"] += 1
+                    continue
                 quality_errors = validate_event_metadata(event_dict, require_future=True)
                 if quality_errors:
                     logger.warning(
@@ -174,20 +189,32 @@ def _run_aggregators():
     return summary
 
 
-def run_aggregators():
+def run_aggregators(profile_id: str | None = None):
     """Run directory discovery while preventing overlapping jobs."""
     with acquire_run_lock():
-        return _run_aggregators()
+        return _run_aggregators(profile_id)
 
 
-def run_exhibitor_sources():
+def run_exhibitor_sources(profile_id: str | None = None):
     """Fetch and reconcile public company directories separately from speakers."""
     db.init_db()
     conn = db.get_conn()
+    profile = db.get_targeting_profile(profile_id) if profile_id else None
+    if profile_id and profile is None:
+        conn.close()
+        raise ValueError(f"Unknown targeting profile: {profile_id}")
     summary = {"checked": 0, "changed": 0, "skipped_no_url": 0, "errors": 0}
 
     logger.info("=== Running Exhibitor Directories ===")
     for event_meta, scrape_fn in EXHIBITOR_REGISTRY:
+        if profile and (
+            not db.targeting_profile_matches_industry(profile, event_meta.industry)
+            or not matches_target_states(
+                metadata_dict(event_meta).get("location"), profile.get("target_states")
+            )
+            or not db.targeting_profile_matches_event(profile, metadata_dict(event_meta))
+        ):
+            continue
         summary["checked"] += 1
         source_url = event_meta.directory_source_url
         if not source_url:
@@ -247,10 +274,14 @@ def run_exhibitor_sources():
     return summary
 
 
-def _run_once():
+def _run_once(profile_id: str | None = None):
     """Refresh only conferences already registered in the project."""
     db.init_db()
     conn = db.get_conn()
+    profile = db.get_targeting_profile(profile_id) if profile_id else None
+    if profile_id and profile is None:
+        conn.close()
+        raise ValueError(f"Unknown targeting profile: {profile_id}")
 
     summary = {
         "checked": 0,
@@ -258,11 +289,19 @@ def _run_once():
         "errors": 0,
         "skipped_no_url": 0,
         "skipped_invalid": 0,
+        "skipped_profile": 0,
     }
 
     for event_meta, scrape_fn in REGISTRY:
         summary["checked"] += 1
         event_dict = metadata_dict(event_meta)
+        if profile and (
+            not db.targeting_profile_matches_industry(profile, event_meta.industry)
+            or not matches_target_states(event_dict.get("location"), profile.get("target_states"))
+            or not db.targeting_profile_matches_event(profile, event_dict)
+        ):
+            summary["skipped_profile"] += 1
+            continue
         quality_errors = validate_event_metadata(event_dict)
         if quality_errors:
             logger.warning(
@@ -327,7 +366,7 @@ def _run_once():
 
     conn.close()
 
-    exhibitor_summary = run_exhibitor_sources()
+    exhibitor_summary = run_exhibitor_sources(profile_id)
     summary["exhibitors_checked"] = exhibitor_summary["checked"]
     summary["exhibitors_changed"] = exhibitor_summary["changed"]
     summary["exhibitor_errors"] = exhibitor_summary["errors"]
@@ -342,10 +381,10 @@ def _run_once():
     return summary
 
 
-def run_once():
+def run_once(profile_id: str | None = None):
     """Refresh tracked events while preventing overlapping jobs."""
     with acquire_run_lock():
-        return _run_once()
+        return _run_once(profile_id)
 
 
 def export_xlsx():

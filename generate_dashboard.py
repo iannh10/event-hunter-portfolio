@@ -29,7 +29,8 @@ def _script_json(value: object) -> str:
 
 
 def _read_data() -> tuple[
-    list[dict], dict[str, int], dict[str, int], dict[str, list[dict]], str | None, int, int
+    list[dict], dict[str, int], dict[str, int], dict[str, list[dict]], str | None, int, int,
+    dict[str, list[str]], list[dict]
 ]:
     db.DB_PATH = DB_PATH
     db.init_db()
@@ -43,6 +44,20 @@ def _read_data() -> tuple[
             dict(row)
             for row in conn.execute("SELECT * FROM exhibitors WHERE is_active = 1")
         ]
+        profile_rows = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT profile_id, name FROM targeting_profiles ORDER BY name COLLATE NOCASE"
+            )
+        ]
+        profile_names_by_event: dict[str, list[str]] = {}
+        for row in conn.execute(
+            """SELECT m.event_id, p.name
+               FROM event_profile_matches m
+               JOIN targeting_profiles p ON p.profile_id = m.profile_id
+               ORDER BY p.name COLLATE NOCASE"""
+        ):
+            profile_names_by_event.setdefault(row["event_id"], []).append(row["name"])
         latest_scan = conn.execute(
             """SELECT finished_at, events_found FROM jobs
                WHERE status = 'complete' AND finished_at IS NOT NULL
@@ -90,6 +105,8 @@ def _read_data() -> tuple[
         latest_scan_at,
         latest_scan_event_count,
         len(event_rows),
+        profile_names_by_event,
+        profile_rows,
     )
 
 
@@ -125,7 +142,10 @@ def _initials(name: str) -> str:
 
 
 def _legacy_events(
-    events: list[dict], speaker_counts: dict[str, int], speaker_records: dict[str, list[dict]]
+    events: list[dict],
+    speaker_counts: dict[str, int],
+    speaker_records: dict[str, list[dict]],
+    profile_names_by_event: dict[str, list[str]] | None = None,
 ) -> list[dict]:
     """Map verified SQLite rows to the retained Event Hunter UI data shape."""
     result: list[dict] = []
@@ -160,6 +180,9 @@ def _legacy_events(
             "location": event.get("location") or "",
             "city": _display_city(event.get("location")),
             "region": event.get("region") or "US",
+            "industry": event.get("industry") or "general",
+            "profileNames": (profile_names_by_event or {}).get(event_id, []),
+            "profile_names": (profile_names_by_event or {}).get(event_id, []),
             "speakers": speakers,
             "speakerCount": speaker_count,
             "speakerSummary": speaker_summary,
@@ -184,6 +207,8 @@ def _dashboard_html(
     latest_scan_at: str | None,
     latest_scan_event_count: int,
     total_event_rows: int,
+    profile_names_by_event: dict[str, list[str]] | None = None,
+    targeting_profiles: list[dict] | None = None,
 ) -> str:
     template_path = BASE_DIR / "index.html"
     stylesheet_path = BASE_DIR / "styles.css"
@@ -191,6 +216,17 @@ def _dashboard_html(
     template = template_path.read_text(encoding="utf-8")
     stylesheet = stylesheet_path.read_text(encoding="utf-8")
     script = script_path.read_text(encoding="utf-8")
+
+    # Keep the legacy template unchanged while adding the generated
+    # dashboard's profile/industry selector at render time.
+    sort_marker = '<label class="sort-inline">Order <select id="sort-filter"'
+    if 'id="profile-filter"' not in template and sort_marker in template:
+        template = template.replace(
+            sort_marker,
+            '<label class="sort-inline">Filter <select id="profile-filter" '
+            'aria-label="Filter events by profile or industry"><option value="all">'
+            f'All events</option></select></label>{sort_marker}',
+        )
 
     # The standalone file keeps the prior visual UI but carries its data and
     # behavior inline. Remove Google Fonts and file references so opening the
@@ -203,7 +239,7 @@ def _dashboard_html(
         f"<style>\n{stylesheet}\n</style>",
     )
 
-    display_events = _legacy_events(events, speaker_counts, speaker_records)
+    display_events = _legacy_events(events, speaker_counts, speaker_records, profile_names_by_event)
     event_ids = {event["event_id"] for event in events}
     summary = {
         "events_calendar_rows": len(display_events),
@@ -213,6 +249,7 @@ def _dashboard_html(
         "last_scan_display": _display_verified(latest_scan_at) if latest_scan_at else "Not recorded",
         "last_scan_event_count": latest_scan_event_count,
         "automatic_scan_schedule": "Weekly on Mondays at 08:00 UTC",
+        "targeting_profiles": targeting_profiles or [],
     }
     inline_script = (
         f"<script>window.__EVENT_HUNTER_EVENTS__ = {_script_json(display_events)};</script>"
@@ -238,6 +275,8 @@ def generate_dashboard(output_path: str | Path | None = None) -> Path:
         latest_scan_at,
         latest_scan_event_count,
         total_event_rows,
+        profile_names_by_event,
+        targeting_profiles,
     ) = _read_data()
     requested.write_text(
         _dashboard_html(
@@ -248,6 +287,8 @@ def generate_dashboard(output_path: str | Path | None = None) -> Path:
             latest_scan_at,
             latest_scan_event_count,
             total_event_rows,
+            profile_names_by_event,
+            targeting_profiles,
         ),
         encoding="utf-8",
     )

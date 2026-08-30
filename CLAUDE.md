@@ -10,6 +10,15 @@ agent.
   `start_scan(with_aggregators=false)`, then poll `get_scan_status(job_id)`.
 - “find new conferences,” “discover events,” or “scan for new conferences” →
   call `start_scan(with_aggregators=true)`, then poll `get_scan_status(job_id)`.
+- “create a targeting profile” or “save my event criteria” → call
+  `create_targeting_profile(...)` with the requested industries, U.S. states,
+  event types, audiences, date range, and exclusions.
+- “list my targeting profiles” → call `list_targeting_profiles()`.
+- “scan for [profile name]” → call `list_targeting_profiles()` to resolve the
+  profile ID, then call `start_scan(with_aggregators=true, profile_id=...)`
+  and poll `get_scan_status(job_id)`.
+- “show events for [profile name]” → resolve the profile ID and call
+  `get_targeting_profile_events(profile_id=...)`.
 - “open the dashboard” → call `get_dashboard_url()` and return the URL.
 - If the user asks to scan and open the dashboard, wait for the scan to reach
   `complete` first, then call `get_dashboard_url()` so the displayed snapshot

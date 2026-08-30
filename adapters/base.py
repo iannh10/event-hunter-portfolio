@@ -26,6 +26,7 @@ class EventMeta:
     region: str = "US"       # "US" / "EMEA" / "Global" — used to filter exports
     directory_type: str = "speakers"  # "speakers" or "exhibitors"
     directory_source_url: str = ""     # public directory URL for non-speaker data
+    industry: str = "general"          # targeting-profile industry tag
 
 
 def empty_speaker(name: str) -> dict:
@@ -51,3 +52,4 @@ class AggregatorMeta:
     wait_selector: str | None = None
     # Optional custom fetcher for non-HTTP directory sources.
     fetch_fn: Callable[[], str] | None = None
+    industry: str = "general"

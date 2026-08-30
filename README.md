@@ -54,10 +54,12 @@ claude
 ```
 
 Approve the project MCP server when Claude Code asks. Available operations
-include database status, event/speaker/exhibitor reads, asynchronous scans,
-workbook export, and `get_dashboard_url()`. A scan returns immediately with a
-persistent `job_id`; poll `get_scan_status(job_id)` before reporting its
-result. Completed scans regenerate both `Event Hunter.xlsx` and
+include database status, event/speaker/exhibitor reads, targeting-profile
+management, asynchronous scans, workbook export, and `get_dashboard_url()`.
+A scan returns immediately with a persistent `job_id`; poll
+`get_scan_status(job_id)` before reporting its result. Pass
+`profile_id` to `start_scan` to refresh and count only that profile's matched
+events. Completed scans regenerate both `Event Hunter.xlsx` and
 `dashboard.html`. The dashboard displays the actual Events Calendar, Speaker
 Leads, and Exhibitor Leads counts from that same SQLite export state.
 

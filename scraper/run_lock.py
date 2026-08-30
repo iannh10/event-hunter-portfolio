@@ -1,56 +1,16 @@
-"""Cross-request lock for scraper and discovery jobs."""
+"""Compatibility shim for the root-canonical run_lock module."""
 
-from __future__ import annotations
+from importlib.util import module_from_spec as _module_from_spec
+from importlib.util import spec_from_file_location as _spec_from_file_location
+from pathlib import Path as _Path
 
-import os
-import threading
-from contextlib import contextmanager
-from pathlib import Path
-
-try:  # Unix is the deployment target; keep imports safe on other platforms.
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None
-
-
-class JobAlreadyRunning(RuntimeError):
-    """Raised when another scraper job currently owns the lock."""
-
-
-_thread_lock = threading.Lock()
-
-
-def _lock_path() -> Path:
-    configured = os.getenv("EVENT_HUNTER_LOCK_PATH", "").strip()
-    if configured:
-        return Path(configured).expanduser()
-    db_path = Path(
-        os.getenv("DB_PATH", str(Path(__file__).resolve().parent / "db" / "conferences.db"))
-    ).expanduser()
-    return db_path.with_name(f"{db_path.name}.lock")
-
-
-@contextmanager
-def acquire_run_lock():
-    """Acquire a process- and host-level non-blocking lock."""
-
-    if not _thread_lock.acquire(blocking=False):
-        raise JobAlreadyRunning("Another scraper job is already running")
-
-    lock_file = None
-    try:
-        path = _lock_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        lock_file = path.open("a+")
-        if fcntl is not None:
-            try:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise JobAlreadyRunning("Another scraper job is already running") from exc
-        yield
-    finally:
-        if lock_file is not None:
-            if fcntl is not None:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-            lock_file.close()
-        _thread_lock.release()
+_ROOT = _Path(__file__).resolve().parents[1]
+_SOURCE = _ROOT / "run_lock.py"
+_SPEC = _spec_from_file_location("_event_hunter_root_run_lock", _SOURCE)
+if _SPEC is None or _SPEC.loader is None:
+    raise ImportError(f"Unable to load root run_lock implementation")
+_IMPL = _module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_IMPL)
+for _name, _value in vars(_IMPL).items():
+    if _name not in {"__name__", "__loader__", "__package__", "__spec__", "__file__"}:
+        globals()[_name] = _value

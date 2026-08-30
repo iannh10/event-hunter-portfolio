@@ -82,6 +82,7 @@ class DashboardGenerationTests(unittest.TestCase):
             self.assertIn('"city": "Chicago"', html)
             self.assertIn("Event Hunter", html)
             self.assertIn("Last scan:", html)
+            self.assertIn('<select id="profile-filter"', html)
             self.assertNotIn("generated_at_display", html)
             self.assertNotIn("Updated ", html)
             self.assertNotIn("range-filter", html)

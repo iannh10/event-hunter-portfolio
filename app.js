@@ -1,10 +1,49 @@
 let events = window.__EVENT_HUNTER_EVENTS__ || [];
 const snapshotSummary = window.__EVENT_HUNTER_SUMMARY__ || {};
 
-const state = { query: "", region: "all", type: "all", sort: "date", view: "events", eventPage: 0 };
+const state = { query: "", region: "all", type: "all", targeting: "all", sort: "date", view: "events", eventPage: 0 };
 const eventPageSize = 20;
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#039;", '"': "&quot;" }[char]));
+
+function initTargetingFilter() {
+  let filter = $("#profile-filter");
+  if (!filter) {
+    const sortLabel = $("#sort-filter")?.closest("label");
+    if (!sortLabel) return;
+    const filterLabel = document.createElement("label");
+    filterLabel.className = "sort-inline";
+    filterLabel.innerHTML = 'Filter <select id="profile-filter" aria-label="Filter events by profile or industry"><option value="all">All events</option></select>';
+    sortLabel.parentElement.insertBefore(filterLabel, sortLabel);
+    filter = $("#profile-filter");
+  }
+  if (!filter) return;
+  const profiles = snapshotSummary.targeting_profiles || [];
+  const profileGroup = document.createElement("optgroup");
+  profileGroup.label = "Targeting profiles";
+  profiles.forEach((profile) => {
+    const option = document.createElement("option");
+    option.value = "profile:" + profile.name;
+    option.textContent = profile.name;
+    profileGroup.appendChild(option);
+  });
+  if (profileGroup.children.length) filter.appendChild(profileGroup);
+  const industries = [...new Set(events.map((event) => event.industry).filter(Boolean))].sort();
+  const industryGroup = document.createElement("optgroup");
+  industryGroup.label = "Industries";
+  industries.forEach((industry) => {
+    const option = document.createElement("option");
+    option.value = "industry:" + industry;
+    option.textContent = industry;
+    industryGroup.appendChild(option);
+  });
+  if (industryGroup.children.length) filter.appendChild(industryGroup);
+  filter.addEventListener("change", (event) => {
+    state.targeting = event.target.value;
+    state.eventPage = 0;
+    renderEvents();
+  });
+}
 
 function updateSnapshotSummary() {
   const rawEventCount = snapshotSummary.last_scan_event_count ?? snapshotSummary.events_calendar_rows;
@@ -49,7 +88,10 @@ function renderEvents() {
   let visible = events.filter((event) => {
     const haystack = [event.name, event.type, event.location, event.region, ...event.speakers.flatMap((speaker) => [speaker.name, speaker.role])].join(" ").toLowerCase();
     const matchesQuery = haystack.includes(state.query.toLowerCase());
-    return matchesQuery && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
+    const matchesTargeting = state.targeting === "all"
+      || (state.targeting.startsWith("industry:") && event.industry === state.targeting.slice("industry:".length))
+      || (state.targeting.startsWith("profile:") && (event.profileNames || []).includes(state.targeting.slice("profile:".length)));
+    return matchesQuery && matchesTargeting && (state.region === "all" || event.region === state.region) && (state.type === "all" || event.type === state.type);
   });
   if (state.sort === "name") visible.sort((a, b) => a.name.localeCompare(b.name));
   if (state.sort === "date") visible.sort((a, b) => {
@@ -310,5 +352,6 @@ $("#shortlist-export").addEventListener("click", () => showToast("Use Download E
 
 $("#export-button").addEventListener("click", downloadWorkbook);
 scanButton.addEventListener("click", startDashboardScan);
+initTargetingFilter();
 updateSnapshotSummary();
 renderEvents(); renderShortlist();

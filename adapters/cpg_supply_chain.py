@@ -37,7 +37,9 @@ SUPPLYSIDE_GLOBAL_2026 = EventMeta(
     focus_area="CPG / Personal care: ingredients, contract manufacturing, formulation, dietary supplements",
     est_attendees="20,000+ (1,600+ exhibiting companies)",
     lineup_status="Unconfirmed",
-    speaker_source_url="https://www.supplysideglobal.com/education",
+    speaker_source_url="",
+    directory_type="exhibitors",
+    directory_source_url="https://exhibitor.supplysideglobal.com/supplysideglobal26/Public/Exhibitors.aspx",
     event_url="https://www.supplysideglobal.com/",
     notes=(
         "One of the largest CPG ingredient and supply-chain shows in North America. "
@@ -46,9 +48,9 @@ SUPPLYSIDE_GLOBAL_2026 = EventMeta(
         "Attendee profile: brand owners, R&D, product development, procurement — not marketers. "
         "Education sessions run Oct 26-30; exhibitor hall Oct 28-30. "
         "High-priority for lead-gen per Jul 2026 team guidance. "
-        "Exhibitor directory is JS-rendered; scrape() is a stub until DOM is verified."
+        "Public exhibitor directory is tracked with a dedicated company parser."
     ),
-    render=True,
+    render=False,
 )
 
 
@@ -62,7 +64,9 @@ PACK_EXPO_INTL_2026 = EventMeta(
     focus_area="CPG packaging & processing: machinery, materials, automation — all verticals including beauty/personal care",
     est_attendees="50,000+ (2,500+ exhibiting companies)",
     lineup_status="Unconfirmed",
-    speaker_source_url="https://www.packexpointernational.com/education",
+    speaker_source_url="",
+    directory_type="exhibitors",
+    directory_source_url="https://packexpo26.mapyourshow.com/8_0/exhview/index.cfm",
     event_url="https://www.packexpointernational.com/",
     notes=(
         "Largest packaging and processing trade show in North America. "
@@ -71,7 +75,7 @@ PACK_EXPO_INTL_2026 = EventMeta(
         "Less beauty-brand-buyer density than Cosmopack/SupplySide (broader CPG audience) — "
         "but scale makes it worth tracking. "
         "Runs every other year in Chicago (alternates with PACK EXPO Las Vegas). "
-        "Exhibitor directory is hosted on PMMI platform; likely JS-rendered."
+        "Public exhibitor directory is hosted on PMMI's MapYourShow platform."
     ),
     render=True,
 )
@@ -87,7 +91,9 @@ PACK_EXPO_LV_2027 = EventMeta(
     focus_area="CPG packaging & processing: machinery, materials, automation",
     est_attendees="30,000+",
     lineup_status="Unconfirmed",
-    speaker_source_url="https://www.packexpolasvegas.com/education",
+    speaker_source_url="",
+    directory_type="exhibitors",
+    directory_source_url="https://packexpo27.mapyourshow.com/8_0/exhview/index.cfm",
     event_url="https://www.packexpolasvegas.com/",
     notes=(
         "Alternating-year Las Vegas edition of PACK EXPO (Chicago is in even years). "

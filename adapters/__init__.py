@@ -14,6 +14,35 @@ from . import cosmopack
 from . import cpg_supply_chain
 from . import cpg_operations
 from . import exhibitors
+from functools import partial
+
+
+def _tag(events, industry: str) -> None:
+    for event in events:
+        event.industry = industry
+
+
+_tag(
+    [
+        cmworld.EVENT,
+        shoptalk_fall.EVENT,
+        *martech_conf.EVENTS,
+        groceryshop.EVENT,
+        money2020.EVENT,
+        *stubs.EVENTS,
+    ],
+    "marketing",
+)
+_tag(
+    [
+        cosmopack.EVENT_LV,
+        cosmopack.EVENT_MIAMI,
+        *cpg_supply_chain.EVENTS,
+        *cpg_operations.SCRAPABLE_EVENTS,
+        *cpg_operations.TRACKING_EVENTS,
+    ],
+    "cpg_beauty",
+)
 
 # Each entry: (EventMeta, scrape_function)
 REGISTRY = [
@@ -47,5 +76,6 @@ EXHIBITOR_REGISTRY = [
 
 # Aggregator registry: (AggregatorMeta, scrape_events_function)
 AGGREGATOR_REGISTRY = [
-    (confs_tech_aggregator.AGGREGATOR, confs_tech_aggregator.scrape_events),
+    (aggregator, partial(confs_tech_aggregator.scrape_events, aggregator=aggregator))
+    for aggregator in confs_tech_aggregator.AGGREGATORS
 ]

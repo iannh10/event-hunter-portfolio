@@ -1,60 +1,24 @@
-"""
-Groceryshop 2026 -- groceryshop.com/speakers
+"""Compatibility shim for the root-canonical adapters.groceryshop module."""
 
-Server-rendered speaker grid with clean, well-structured HTML.
-Each speaker lives in a `.speaker-box` div containing:
-  - `.speaker-name`      → full name
-  - `.speaker-jobtitle`  → role/title
-  - `.speaker-company`   → company name
+from importlib import import_module as _import_module
+from importlib.util import module_from_spec as _module_from_spec
+from importlib.util import spec_from_file_location as _spec_from_file_location
+from pathlib import Path as _Path
+import sys as _sys
 
-Static fetch (render=False) works — no JS needed for the speaker list.
-"""
-from bs4 import BeautifulSoup
-from .base import EventMeta, empty_speaker
-
-EVENT = EventMeta(
-    event_id="groceryshop_2026",
-    name="Groceryshop 2026",
-    dates="Sep 22-24, 2026",
-    location="Las Vegas, NV (Mandalay Bay)",
-    focus_area="Grocery, CPG, retail media",
-    est_attendees="5,000+",
-    lineup_status="Confirmed lineup",
-    speaker_source_url="https://groceryshop.com/speakers",
-    event_url="https://groceryshop.com/home",
-    notes="Part of Shoptalk Innovation Week. 150+ speakers from grocery, mass, club, drug, dollar, c-store, pharmacy, and CPG.",
-    render=False,  # Server-rendered HTML — no JS needed
-)
-
-
-def scrape(html: str) -> list[dict]:
-    soup = BeautifulSoup(html, "html.parser")
-    speakers = []
-    seen = set()  # deduplicate by lowercase name
-
-    for box in soup.select(".speaker-box"):
-        name_el = box.select_one(".speaker-name")
-        if not name_el:
-            continue
-        name = name_el.get_text(strip=True)
-        if not name:
-            continue
-
-        # Deduplicate — the page may include modal duplicates
-        name_lower = name.lower()
-        if name_lower in seen:
-            continue
-        seen.add(name_lower)
-
-        title_el = box.select_one(".speaker-jobtitle")
-        title = title_el.get_text(strip=True) if title_el else None
-
-        company_el = box.select_one(".speaker-company")
-        company = company_el.get_text(strip=True) if company_el else None
-
-        sp = empty_speaker(name)
-        sp["title"] = title
-        sp["company"] = company
-        speakers.append(sp)
-
-    return speakers
+_ROOT = _Path(__file__).resolve().parents[2]
+_PACKAGE = "_event_hunter_root_adapters"
+if _PACKAGE not in _sys.modules:
+    _SPEC = _spec_from_file_location(
+        _PACKAGE, _ROOT / "adapters" / "__init__.py",
+        submodule_search_locations=[str(_ROOT / "adapters")],
+    )
+    if _SPEC is None or _SPEC.loader is None:
+        raise ImportError("Unable to load root adapters package")
+    _IMPL_PACKAGE = _module_from_spec(_SPEC)
+    _sys.modules[_PACKAGE] = _IMPL_PACKAGE
+    _SPEC.loader.exec_module(_IMPL_PACKAGE)
+_IMPL = _import_module(f"{_PACKAGE}.groceryshop")
+for _name, _value in vars(_IMPL).items():
+    if not _name.startswith("__"):
+        globals()[_name] = _value
